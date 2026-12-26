@@ -55,3 +55,28 @@ html {
   overflow: hidden;
   border: 0;
 }
+
+/* Tint the arrows and leave a softer wash of light between cells. */
+.ripple-color,
+.ripple-color::before,
+.ripple-color::after {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.ripple-color::before,
+.ripple-color::after {
+  content: "";
+  background-image: var(--waves, none);
+  background-blend-mode: screen;
+}
+
+.ripple-color::before {
+  mix-blend-mode: multiply;
+}
+
+.ripple-color::after {
+  mix-blend-mode: screen;
+  opacity: 0.17;
+}

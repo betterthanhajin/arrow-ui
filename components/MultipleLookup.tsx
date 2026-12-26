@@ -3,14 +3,19 @@
 import Image from "next/image";
 import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
 
+type Palette = readonly [string, string, string];
+export type RippleColors = Palette | "rainbow";
+
 interface MultipleLookupProps {
   colNumber: number;
   rowNumber: number | "auto";
   initialImage?: string;
+  rippleColors?: RippleColors;
 }
 
 const FADE_DISTANCE = 800;
 const PULSE_MS = 280;
+const TRAIL_MS = 500;
 const MAX_RIPPLES = 3;
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 
@@ -29,7 +34,8 @@ function createRipple(
   x: number,
   y: number,
   bounds: DOMRect,
-  columns: number
+  columns: number,
+  colors?: Palette
 ) {
   const start = performance.now();
   const speed = Math.max(0.7, Math.hypot(bounds.width, bounds.height) / 1150);
@@ -40,14 +46,27 @@ function createRipple(
     const dy = arrow.y - y;
     const distance = Math.hypot(dx, dy);
     const arrival = start + distance / speed;
-    end = Math.max(end, arrival + PULSE_MS);
+    end = Math.max(end, arrival + (colors ? TRAIL_MS : PULSE_MS));
     const offset = push / Math.max(distance, 1);
     return { arrival, dx: dx * offset, dy: dy * offset };
   });
-  return { end, cells };
+  return { end, cells, start, speed, x, y, colors };
 }
 
 type Ripple = ReturnType<typeof createRipple>;
+
+function colorWave(wave: Ripple, now: number) {
+  if (!wave.colors) return "none";
+  const [crest, middle, tail] = wave.colors;
+  // Reuse the propagation speed so the tint reaches each cell with the pulse.
+  const radius = (age: number) => (now - wave.start - age) * wave.speed;
+  return `radial-gradient(circle at ${wave.x}px ${wave.y}px,
+    transparent ${radius(TRAIL_MS)}px,
+    ${tail} ${radius(260)}px,
+    ${middle} ${radius(140)}px,
+    ${crest} ${radius(56)}px,
+    transparent ${radius(0)}px)`;
+}
 
 function resetPulse(arrow: Arrow) {
   if (!arrow.pulsing) return;
@@ -94,6 +113,7 @@ export default function MultipleLookup({
   colNumber,
   rowNumber,
   initialImage,
+  rippleColors,
 }: MultipleLookupProps) {
   const fileInputId = useId();
   const [uploadedImage, setUploadedImage] = useState<string>();
@@ -103,11 +123,14 @@ export default function MultipleLookup({
   const auto = rowNumber === "auto";
   const rows = auto ? autoRows : rowNumber;
   const gridRef = useRef<HTMLDivElement>(null);
+  const colorRef = useRef<HTMLDivElement>(null);
+  const hue = useRef(0);
   const pointer = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     const grid = gridRef.current;
     if (!grid) return;
+    const colorLayer = colorRef.current;
 
     const arrows = Array.from(grid.querySelectorAll("img"), (img) => ({
       img,
@@ -126,6 +149,7 @@ export default function MultipleLookup({
     function cancelRipples() {
       if (!ripples.length) return;
       ripples = [];
+      colorLayer?.style.removeProperty("--waves");
       arrows.forEach(resetPulse);
     }
 
@@ -181,6 +205,10 @@ export default function MultipleLookup({
       if (!ripples.length) return;
       ripples = ripples.filter((wave) => wave.end > now);
       drawRipples(arrows, ripples, now);
+      if (colorLayer) {
+        const gradients = ripples.map((wave) => colorWave(wave, now));
+        colorLayer.style.setProperty("--waves", gradients.join(","));
+      }
       if (ripples.length) frame = requestAnimationFrame(draw);
     }
 
@@ -202,8 +230,15 @@ export default function MultipleLookup({
       const bounds = grid.getBoundingClientRect();
       const x = event.clientX - bounds.left;
       const y = event.clientY - bounds.top;
+      let colors = rippleColors;
+      if (colors === "rainbow") {
+        const color = (offset: number) =>
+          `hsl(${hue.current + offset} 100% 65%)`;
+        colors = [color(0), color(45), color(90)];
+        hue.current = (hue.current + 60) % 360;
+      }
       if (ripples.length >= MAX_RIPPLES) ripples.shift();
-      ripples.push(createRipple(arrows, x, y, bounds, colNumber));
+      ripples.push(createRipple(arrows, x, y, bounds, colNumber, colors));
       scheduleDraw();
     };
 
@@ -228,7 +263,7 @@ export default function MultipleLookup({
       window.removeEventListener("scroll", scheduleDraw, true);
       if (frame !== null) cancelAnimationFrame(frame);
     };
-  }, [auto, colNumber, rows]);
+  }, [auto, colNumber, rows, rippleColors]);
 
   useEffect(() => {
     return () => {
@@ -297,7 +332,7 @@ export default function MultipleLookup({
       >
         <div
           ref={gridRef}
-          className={`grid w-full ${auto ? "h-full auto-rows-fr" : ""}`}
+          className={`relative grid w-full ${auto ? "h-full auto-rows-fr" : ""}`}
           style={{
             gridTemplateColumns: `repeat(${colNumber}, minmax(0, 1fr))`,
           }}
@@ -319,6 +354,9 @@ export default function MultipleLookup({
               />
             </div>
           ))}
+          {rippleColors && (
+            <div ref={colorRef} aria-hidden="true" className="ripple-color" />
+          )}
         </div>
       </section>
     </>

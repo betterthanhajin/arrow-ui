@@ -15,6 +15,15 @@ npm run dev
 
 손가락을 떼지 않고 드래그하면 화살표가 손가락을 따라 방향을 바꿉니다. 물결은 처음 누를 때만 생깁니다. 기기에서 동작 줄이기를 켜면 물결은 멈추고 방향 추적은 그대로 작동합니다.
 
+물결에 색을 입히려면 아래 링크를 열고 그리드를 눌러 보세요. 색은 화살표가 움직이는 속도에 맞춰 퍼지고 물결이 지나간 뒤 서서히 사라집니다. 주소에서 `palette`를 빼면 흑백으로 돌아갑니다.
+
+| 로컬 데모 | 색이 바뀌는 순서 |
+| --- | --- |
+| [ocean](http://localhost:3000/?palette=ocean) | 청록 → 파랑 → 보라 |
+| [dusk](http://localhost:3000/?palette=dusk) | 분홍 → 보라 → 하늘색 |
+| [sunset](http://localhost:3000/?palette=sunset) | 노랑 → 주황 → 코랄 |
+| [rainbow](http://localhost:3000/?palette=rainbow) | 누를 때마다 다음 색으로 바뀝니다. |
+
 **Custom**을 누르면 기기에 있는 이미지로 화살표를 바꿀 수 있습니다. 선택한 파일은 브라우저에서만 열고 서버에 보내지 않습니다. 파일을 열 수 없으면 이전 이미지를 유지합니다. 새로 고침하면 처음 이미지로 돌아갑니다.
 
 ## 컴포넌트 사용법
@@ -36,10 +45,11 @@ export default function Home() {
 | `rowNumber` | `number` 또는 `"auto"` | 숫자로 행 수를 고정하거나 `"auto"`로 남은 높이를 채웁니다. |
 | `colNumber` | `number` | 열 수를 지정합니다. |
 | `initialImage` | `string` | 처음 표시할 이미지 경로입니다. 생략하면 `/arrow-ui.svg`를 사용합니다. |
+| `rippleColors` | `[string, string, string]` 또는 `"rainbow"` | 물결의 앞쪽부터 뒤쪽까지 순서대로 CSS 색상 세 개를 지정합니다. 생략하면 색을 입히지 않습니다. |
 
 자동으로 행 수를 조절하려면 위 예시처럼 부모 요소에 높이를 지정하고 `flex flex-col`을 적용하세요. 이미지 비율이 달라도 각 칸의 크기는 그대로 유지합니다.
 
-다른 Next.js 프로젝트에서 사용하려면 [컴포넌트](components/MultipleLookup.tsx)와 [기본 화살표](public/arrow-ui.svg)를 복사하세요. 레이아웃은 Tailwind CSS를 사용하며 파일 선택 영역의 스타일은 [globals.css](app/globals.css)의 `.filebox`에 있습니다.
+다른 Next.js 프로젝트에서 사용하려면 [컴포넌트](components/MultipleLookup.tsx)와 [기본 화살표](public/arrow-ui.svg)를 복사하세요. 레이아웃은 Tailwind CSS를 사용합니다. [globals.css](app/globals.css)에서 파일 선택 영역의 `.filebox`와 색상 효과의 `.ripple-color` 스타일도 함께 복사하세요.
 
 ## 동작 원리
 
