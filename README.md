@@ -13,7 +13,7 @@ npm run dev
 
 [로컬 데모](http://localhost:3000)에서 그리드를 클릭하거나 터치해 보세요. 누른 곳부터 화살표가 살짝 커지며 바깥으로 밀려났다가 제자리로 돌아옵니다. 두 곳을 연달아 누르면 물결이 겹치는 모습을 볼 수 있습니다.
 
-그리드 위에서 손가락이나 마우스를 누른 채 움직여 보세요. 화살표가 가리키는 방향이 바뀌고 지나간 자리에 무지개 잔상이 남습니다. 잔상은 0.5초에 걸쳐 사라집니다. 물결은 처음 누를 때만 생깁니다. 기기에서 동작 줄이기를 켜면 화살표만 움직입니다.
+그리드 위에서 손가락이나 마우스를 누른 채 움직여 보세요. 화살표가 가리키는 방향이 바뀌고 지나간 자리에 선택한 팔레트의 색으로 잔상이 남습니다. 잔상은 0.5초에 걸쳐 사라집니다. 물결은 처음 누를 때만 생깁니다. 기기에서 동작 줄이기를 켜면 화살표만 움직입니다.
 
 ## 컬러 팔레트 선택
 
@@ -23,10 +23,12 @@ npm run dev
 
 | 로컬 데모 | 색이 바뀌는 순서 |
 | --- | --- |
-| [무지개](http://localhost:3000/?palette=rainbow) (기본값) | 누를 때마다 물결의 색이 바뀝니다. 드래그 잔상은 무지개에서만 나타납니다. |
+| [무지개](http://localhost:3000/?palette=rainbow) (기본값) | 누를 때마다 시작 색이 바뀌고 드래그하면 무지개가 이어집니다. |
 | [오로라](http://localhost:3000/?palette=dusk) | 분홍 → 보라 → 하늘색 |
 | [노을](http://localhost:3000/?palette=sunset) | 노랑 → 주황 → 코랄 |
 | [바다](http://localhost:3000/?palette=ocean) | 청록 → 파랑 → 보라 |
+
+오로라, 노을, 바다에서는 손가락이 움직인 거리에 따라 세 가지 색이 차례로 이어집니다. 바다를 선택하고 길게 그으면 청록에서 파랑을 거쳐 보라로 바뀌었다가 다시 파랑과 청록으로 돌아옵니다. 팔레트를 바꾸면 이전 잔상은 사라집니다.
 
 ## 크기와 밀도 조절
 
@@ -64,11 +66,11 @@ export default function Home() {
 | `imageScale` | `number` | 각 칸에 표시할 이미지의 배율입니다. 기본값은 `1`입니다. |
 | `controls` | `ReactNode` | 파일 선택 영역 오른쪽에 표시할 컨트롤입니다. 데모에서는 [GridControls](app/GridControls.tsx)를 사용합니다. |
 | `initialImage` | `string` | 처음 표시할 이미지 경로입니다. 생략하면 `/arrow-ui.svg`를 사용합니다. |
-| `rippleColors` | `[string, string, string]` 또는 `"rainbow"` | 물결의 앞쪽부터 뒤쪽까지 CSS 색상 세 개를 지정합니다. `"rainbow"`에서만 드래그할 때 잔상이 남습니다. 생략하면 색을 입히지 않습니다. |
+| `rippleColors` | `[string, string, string]` 또는 `"rainbow"` | 물결과 드래그 잔상에 쓸 CSS 색상 세 개 또는 무지개 모드를 지정합니다. 생략하면 색상과 잔상 없이 물결만 표시합니다. |
 
 자동으로 행 수를 조절하려면 위 예시처럼 부모 요소에 높이를 지정하고 `flex flex-col`을 적용하세요. 이미지 비율이 달라도 각 칸의 크기는 그대로 유지합니다.
 
-다른 Next.js 프로젝트에서 사용하려면 [컴포넌트](components/MultipleLookup.tsx), [잔상을 그리는 모듈](components/rainbowTrail.ts), [기본 화살표](public/arrow-ui.svg)를 복사하세요. 레이아웃은 Tailwind CSS를 사용합니다. [globals.css](app/globals.css)에서 파일 선택 영역의 `.filebox`와 색상 효과의 `.ripple-color` 스타일도 함께 복사하세요.
+다른 Next.js 프로젝트에서 사용하려면 [컴포넌트](components/MultipleLookup.tsx), [잔상을 그리는 모듈](components/dragTrail.ts), [기본 화살표](public/arrow-ui.svg)를 복사하세요. 레이아웃은 Tailwind CSS를 사용합니다. [globals.css](app/globals.css)에서 파일 선택 영역의 `.filebox`와 색상 효과의 `.ripple-color` 스타일도 함께 복사하세요.
 
 ## 동작 원리
 

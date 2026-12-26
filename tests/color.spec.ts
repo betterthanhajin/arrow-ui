@@ -92,7 +92,7 @@ test("the palette picker changes the next ripple and keeps the current image and
   const size = page.getByRole("slider", { name: "크기" });
   await size.press("End");
   await picker.getByRole("radio", { name: "바다" }).tap();
-  await expect(page.locator("section canvas")).toHaveCount(0);
+  await expect(page.locator("section canvas")).toBeHidden();
   await expect(size).toHaveValue("140");
   await expect(image).toHaveAttribute("src", src!);
   await grid.tap();
@@ -187,6 +187,80 @@ test("a fast drag leaves a continuous rainbow that fades after release", async (
   await page.mouse.move(50, 436);
   await page.clock.runFor(48);
   expect((await colors(page)).total).toBe(0);
+});
+
+for (const [palette, stops] of [
+  ["dusk", [0xff68bf, 0xb16aff, 0x51dfff]],
+  ["sunset", [0xfff066, 0xff962e, 0xff5367]],
+  ["ocean", [0x32ffeb, 0x387aff, 0xa451ff]],
+] as const) {
+  test(`${palette} drags follow the three palette colors and fade`, async ({
+    page,
+  }) => {
+    await openGrid(page, "/?palette=" + palette);
+    await page.mouse.move(40, 436);
+    await page.mouse.down();
+    await page.clock.runFor(1800);
+    await page.mouse.move(360, 436);
+    await page.mouse.up();
+    await page.clock.runFor(48);
+    await expect(page.locator("section canvas")).toBeVisible();
+    expect((await colors(page)).coloredColumns).toBeGreaterThanOrEqual(320);
+
+    // Sample the brush before blending with the black and white arrows.
+    const samples = await page.locator("section canvas").evaluate((element) => {
+      const canvas = element as HTMLCanvasElement;
+      const ctx = canvas.getContext("2d")!;
+      return [40, 130, 220, 310].map((x) => {
+        const { data } = ctx.getImageData(
+          (x * canvas.width) / canvas.clientWidth,
+          canvas.height / 2,
+          1,
+          1,
+        );
+        return Array.from(data.slice(0, 3));
+      });
+    });
+    const expected = [...stops, stops[1]];
+    samples.forEach((sample, i) => {
+      const color = expected[i];
+      const rgb = [color >> 16, (color >> 8) & 255, color & 255];
+      for (let c = 0; c < 3; c++) {
+        const delta =
+          sample[c] / Math.max(...sample) - rgb[c] / Math.max(...rgb);
+        expect(Math.abs(delta)).toBeLessThan(0.18);
+      }
+    });
+    await page.clock.runFor(480);
+    expect((await colors(page)).total).toBe(0);
+  });
+}
+
+test("switching palettes clears an active trail before the next stroke", async ({
+  page,
+}) => {
+  await openGrid(page, "/?palette=sunset");
+  await page.mouse.move(50, 436);
+  await page.mouse.down();
+  await page.mouse.move(350, 436);
+  await page.mouse.up();
+  await page.clock.runFor(48);
+  const canvas = page.locator("section canvas");
+  await expect(canvas).toBeVisible();
+  const grid = page.getByRole("button", { name: /Grid/ });
+  await grid.tap();
+  await page.getByRole("radio", { name: "바다" }).tap();
+  await grid.tap();
+  await page.clock.runFor(32);
+  await expect(canvas).toBeHidden();
+  expect((await colors(page)).total).toBe(0);
+  await page.mouse.move(50, 436);
+  await page.mouse.down();
+  await page.clock.runFor(1800);
+  await page.mouse.move(350, 436);
+  await page.mouse.up();
+  await page.clock.runFor(48);
+  expect((await colors(page)).redMinusGreen).toBeLessThan(0);
 });
 
 test("only the active finger paints and cancellation ends the stroke", async ({

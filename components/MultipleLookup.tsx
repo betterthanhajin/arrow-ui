@@ -11,9 +11,8 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { createRainbowTrail } from "./rainbowTrail";
+import { createDragTrail, type Palette } from "./dragTrail";
 
-type Palette = readonly [string, string, string];
 export type RippleColors = Palette | "rainbow";
 
 interface MultipleLookupProps {
@@ -176,9 +175,10 @@ export default function MultipleLookup({
     const grid = gridRef.current;
     if (!grid) return;
     const colorLayer = colorRef.current;
-    const trail = trailRef.current
-      ? createRainbowTrail(trailRef.current, TRAIL_MS)
-      : undefined;
+    const trail =
+      trailRef.current && rippleColors
+        ? createDragTrail(trailRef.current, TRAIL_MS, rippleColors)
+        : undefined;
 
     const arrows = Array.from(grid.querySelectorAll("img"), (img) => ({
       img,
@@ -281,8 +281,8 @@ export default function MultipleLookup({
       const x = event.clientX - bounds.left;
       const y = event.clientY - bounds.top;
       let colors = rippleColors;
+      trail?.begin(event, colors === "rainbow" ? hue.current : 0);
       if (colors === "rainbow") {
-        trail?.begin(event, hue.current);
         const color = (offset: number) =>
           `hsl(${hue.current + offset} 100% 65%)`;
         colors = [color(0), color(45), color(90)];
@@ -405,7 +405,7 @@ export default function MultipleLookup({
         </div>
       </div>
       <section
-        className={`w-full touch-pinch-zoom ${auto ? "min-h-0 flex-1 overflow-hidden" : "h-full"}`}
+        className={`w-full select-none touch-pinch-zoom ${auto ? "min-h-0 flex-1 overflow-hidden" : "h-full"}`}
       >
         <div
           ref={gridRef}
@@ -419,15 +419,15 @@ export default function MultipleLookup({
         >
           <Cells count={rows * colNumber} src={image || "/arrow-ui.svg"} />
           {rippleColors && (
-            <div ref={colorRef} aria-hidden="true" className="ripple-color" />
-          )}
-          {rippleColors === "rainbow" && (
-            <canvas
-              ref={trailRef}
-              hidden
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 h-full w-full mix-blend-hard-light"
-            />
+            <>
+              <div ref={colorRef} aria-hidden="true" className="ripple-color" />
+              <canvas
+                ref={trailRef}
+                hidden
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 h-full w-full mix-blend-hard-light"
+              />
+            </>
           )}
         </div>
       </section>

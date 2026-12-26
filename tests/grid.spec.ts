@@ -98,5 +98,6 @@ test("grid defaults and image Reset work independently across rotation", async (
   await page.getByRole("button", { name: "Reset" }).tap();
   await expect(arrows.last()).toHaveAttribute("src", "/arrow-ui.svg");
   await expect(arrows).toHaveCount(18 * 5);
-  await expect(page.locator("section canvas")).toHaveCount(0);
+  await toggle.tap();
+  await expect(page.getByRole("radio", { name: "바다" })).toBeChecked();
 });
