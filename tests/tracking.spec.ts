@@ -171,6 +171,32 @@ test("a broken upload leaves the last working image in place", async ({
   await expectTarget(page, 20, 160);
 });
 
+test("keyboard reset clears a failed replacement and keeps tracking", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const picker = page.getByLabel("Custom");
+  const reset = page.getByRole("button", { name: "Reset" });
+  const status = page.getByRole("textbox");
+  await picker.setInputFiles("public/next.svg");
+  await expect(arrow(page)).toHaveAttribute("src", /^blob:/);
+  await picker.setInputFiles({
+    name: "broken.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("invalid image"),
+  });
+  await expect(status).toHaveValue(/열 수 없/);
+  const fits = await status.evaluate((el) => el.scrollWidth <= el.clientWidth);
+  expect(fits).toBe(true);
+  await expect(reset).toBeVisible();
+  await reset.press("Enter");
+  await expect(arrow(page)).toHaveAttribute("src", "/arrow-ui.svg");
+  await expect(status).toHaveValue("");
+  await expect(picker).toBeFocused();
+  await page.mouse.move(90, 240);
+  await expectTarget(page, 90, 240);
+});
+
 test("tracks an embedded grid that moved without changing size", async ({
   page,
 }) => {

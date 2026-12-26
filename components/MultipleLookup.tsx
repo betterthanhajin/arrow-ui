@@ -117,6 +117,7 @@ export default function MultipleLookup({
   rippleColors,
 }: MultipleLookupProps) {
   const fileInputId = useId();
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadedImage, setUploadedImage] = useState<string>();
   const [uploadFailed, setUploadFailed] = useState(false);
   const image = uploadedImage || initialImage;
@@ -291,6 +292,17 @@ export default function MultipleLookup({
     };
   }, [uploadedImage]);
 
+  function resetImage() {
+    const input = fileInputRef.current;
+    if (input) {
+      // Clear the pending selection too, so a late decode cannot undo Reset.
+      input.value = "";
+      input.focus({ preventScroll: true });
+    }
+    setUploadedImage(undefined);
+    setUploadFailed(false);
+  }
+
   async function handleImageUpload(event: ChangeEvent<HTMLInputElement>) {
     const input = event.currentTarget;
     const file = input.files?.[0];
@@ -330,7 +342,7 @@ export default function MultipleLookup({
             aria-label="이미지 선택 상태"
             value={
               uploadFailed
-                ? "이미지를 열 수 없습니다"
+                ? "열 수 없어요"
                 : image
                   ? "파일 선택됨"
                   : ""
@@ -340,11 +352,21 @@ export default function MultipleLookup({
             Custom
           </label>
           <input
+            ref={fileInputRef}
             type="file"
             id={fileInputId}
             accept="image/*"
             onChange={handleImageUpload}
           />
+          {uploadedImage && (
+            <button
+              type="button"
+              onClick={resetImage}
+              title="처음 이미지로 되돌리기"
+            >
+              Reset
+            </button>
+          )}
         </div>
       </div>
       <section

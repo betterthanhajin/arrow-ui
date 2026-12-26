@@ -64,3 +64,31 @@ test("a wide custom image keeps its proportions without collapsing the grid", as
   await expect.poll(() => last.evaluate((img) => img.clientHeight)).toBe(10);
   await expectFullGrid(page, 36);
 });
+
+test("Reset restores the arrows on a narrow screen and allows the same file again", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto("/");
+  await expectFullGrid(page, 31);
+  const picker = page.getByLabel("Custom");
+  const reset = page.getByRole("button", { name: "Reset" });
+  const last = page.locator("section img").last();
+  await expect(reset).toHaveCount(0);
+  await picker.setInputFiles("public/next.svg");
+  await expect(last).toHaveAttribute("src", /^blob:/);
+  await expect(reset).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("textbox")).toBeInViewport({ ratio: 1 });
+  await expectFullGrid(page, 31);
+
+  await reset.tap();
+  const arrows = page.locator('section img[src="/arrow-ui.svg"]');
+  await expect(arrows).toHaveCount(620);
+  await expect(reset).toHaveCount(0);
+  await expect(picker).toHaveValue("");
+  await expect(page.getByRole("textbox")).toHaveValue("");
+  await expectFullGrid(page, 31);
+  await picker.setInputFiles("public/next.svg");
+  await expect(last).toHaveAttribute("src", /^blob:/);
+  await expect(reset).toBeVisible();
+});
