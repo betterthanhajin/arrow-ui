@@ -10,6 +10,85 @@ interface MultipleLookupProps {
 }
 
 const FADE_DISTANCE = 800;
+const PULSE_MS = 280;
+const MAX_RIPPLES = 3;
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+
+interface Arrow {
+  img: HTMLImageElement;
+  x: number;
+  y: number;
+  angle: number;
+  opacity: number;
+  pulsing: boolean;
+}
+
+// Each cell gets one outward push and a smaller rebound. Rotation stays independent.
+function createRipple(
+  arrows: Arrow[],
+  x: number,
+  y: number,
+  bounds: DOMRect,
+  columns: number
+) {
+  const start = performance.now();
+  const speed = Math.max(0.7, Math.hypot(bounds.width, bounds.height) / 1150);
+  const push = Math.min(18, (bounds.width / columns) * 0.42);
+  let end = start;
+  const cells = arrows.map((arrow) => {
+    const dx = arrow.x - x;
+    const dy = arrow.y - y;
+    const distance = Math.hypot(dx, dy);
+    const arrival = start + distance / speed;
+    end = Math.max(end, arrival + PULSE_MS);
+    const offset = push / Math.max(distance, 1);
+    return { arrival, dx: dx * offset, dy: dy * offset };
+  });
+  return { end, cells };
+}
+
+type Ripple = ReturnType<typeof createRipple>;
+
+function resetPulse(arrow: Arrow) {
+  if (!arrow.pulsing) return;
+  const style = arrow.img.style;
+  style.translate = "";
+  style.scale = "";
+  style.opacity = String(arrow.opacity);
+  arrow.pulsing = false;
+}
+
+function drawRipples(arrows: Arrow[], ripples: Ripple[], now: number) {
+  for (let i = 0; i < arrows.length; i++) {
+    const arrow = arrows[i];
+    let strength = 0;
+    let x = 0;
+    let y = 0;
+    for (const ripple of ripples) {
+      const cell = ripple.cells[i];
+      const t = (now - cell.arrival) / PULSE_MS;
+      if (t <= 0 || t >= 1) continue;
+      const pulse = Math.sin(t * Math.PI * 2) * (1 - t);
+      strength += pulse;
+      x += pulse * cell.dx;
+      y += pulse * cell.dy;
+    }
+
+    if (strength === 0) {
+      resetPulse(arrow);
+      continue;
+    }
+    const style = arrow.img.style;
+    arrow.pulsing = true;
+    const limit = Math.max(1, Math.abs(strength));
+    const intensity = strength / limit;
+    style.translate = `${x / limit}px ${y / limit}px`;
+    style.scale = String(1 + intensity * 0.5);
+    style.opacity = String(
+      Math.min(1, Math.max(0, arrow.opacity + intensity * 0.65))
+    );
+  }
+}
 
 export default function MultipleLookup({
   colNumber,
@@ -35,18 +114,29 @@ export default function MultipleLookup({
       x: 0,
       y: 0,
       angle: 0,
+      opacity: 0,
+      pulsing: false,
     }));
+    const reducedMotion = window.matchMedia(REDUCED_MOTION);
+    let ripples: Ripple[] = [];
+    let trackingChanged = true;
     let frame: number | null = null;
     let previousBounds: DOMRect | undefined;
 
-    const draw = () => {
-      frame = null;
+    function cancelRipples() {
+      if (!ripples.length) return;
+      ripples = [];
+      arrows.forEach(resetPulse);
+    }
+
+    const updateTracking = () => {
       // The grid can move when nearby content loads, even if its size is unchanged.
       const bounds = grid.getBoundingClientRect();
       if (
         bounds.width !== previousBounds?.width ||
         bounds.height !== previousBounds.height
       ) {
+        if (previousBounds) cancelRipples();
         if (auto && bounds.width > 0 && colNumber > 0) {
           // Keep cells close to square, even when the picker or browser bars resize.
           const cellSize = Math.max(12, bounds.width / colNumber);
@@ -77,13 +167,25 @@ export default function MultipleLookup({
           arrow.angle = angle + 360 * Math.round((arrow.angle - angle) / 360);
           arrow.img.style.transform = `rotate(${arrow.angle}deg)`;
         }
-        arrow.img.style.opacity = String(
-          Math.max(0, 1 - distance / FADE_DISTANCE)
-        );
+        arrow.opacity = Math.max(0, 1 - distance / FADE_DISTANCE);
+        arrow.img.style.opacity = String(arrow.opacity);
       }
     };
 
+    function draw(now: number) {
+      frame = null;
+      if (trackingChanged) {
+        trackingChanged = false;
+        updateTracking();
+      }
+      if (!ripples.length) return;
+      ripples = ripples.filter((wave) => wave.end > now);
+      drawRipples(arrows, ripples, now);
+      if (ripples.length) frame = requestAnimationFrame(draw);
+    }
+
     function scheduleDraw() {
+      trackingChanged = true;
       if (frame === null) frame = requestAnimationFrame(draw);
     }
 
@@ -93,8 +195,22 @@ export default function MultipleLookup({
       scheduleDraw();
     }
 
+    const startRipple = (event: PointerEvent) => {
+      if (!event.isPrimary || event.button !== 0) return;
+      // WebKit can update an existing MediaQueryList after the next pointer event.
+      if (window.matchMedia(REDUCED_MOTION).matches) return;
+      const bounds = grid.getBoundingClientRect();
+      const x = event.clientX - bounds.left;
+      const y = event.clientY - bounds.top;
+      if (ripples.length >= MAX_RIPPLES) ripples.shift();
+      ripples.push(createRipple(arrows, x, y, bounds, colNumber));
+      scheduleDraw();
+    };
+
     const observer = new ResizeObserver(scheduleDraw);
     observer.observe(grid);
+    reducedMotion.addEventListener("change", cancelRipples);
+    grid.addEventListener("pointerdown", startRipple);
     window.addEventListener("pointerdown", track);
     window.addEventListener("pointermove", track);
     window.addEventListener("resize", scheduleDraw);
@@ -103,6 +219,9 @@ export default function MultipleLookup({
 
     return () => {
       observer.disconnect();
+      grid.removeEventListener("pointerdown", startRipple);
+      reducedMotion.removeEventListener("change", cancelRipples);
+      cancelRipples();
       window.removeEventListener("pointerdown", track);
       window.removeEventListener("pointermove", track);
       window.removeEventListener("resize", scheduleDraw);
