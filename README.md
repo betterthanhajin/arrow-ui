@@ -1,71 +1,58 @@
-# 🏹 Arrow UI
+# Arrow UI
 
-Arrow UI는 마우스나 터치 움직임에 반응하는 화살표 그리드를 생성하는 동적이고 인터랙티브한 React 컴포넌트입니다. 이 시각적으로 매력적인 컴포넌트는 Next.js 프로젝트에 쉽게 통합되어 상호작용성과 시각적 매력을 더할 수 있습니다.
+마우스를 움직이거나 화면을 터치하면 화살표 400개가 그 지점을 향합니다. 가까운 화살표는 선명하고 멀어질수록 흐려집니다.
 
-## ✨ 특징
+## 실행
 
-- 🔄 커서나 터치 포인트를 따라 회전하는 화살표 그리드 생성
-- 🔧 사용자 정의 가능한 그리드 크기 (행과 열)
-- 🎬 화살표 회전에 대한 부드러운 애니메이션
-- 🌫️ 커서와의 거리에 따른 투명도 변화
-- 📱 마우스와 터치 이벤트 모두에 작동하는 반응형 디자인
-- 🛡️ 향상된 타입 안전성을 위한 TypeScript 사용
+```sh
+npm ci
+npm run dev
+```
 
-## 🚀 설치
+[로컬 데모](http://localhost:3000)에서 화살표 하나의 바로 위를 좌우로 가로질러 보세요. 화살표가 한 바퀴 돌지 않고 짧은 방향으로 따라옵니다. 휴대폰에서는 화면을 한 번 누르거나 손가락으로 드래그해 보세요.
 
-프로젝트에 Arrow UI를 사용하려면 다음 단계를 따르세요:
+**Custom**을 누르면 기기에 있는 이미지로 화살표를 바꿀 수 있습니다. 선택한 파일은 브라우저에서만 열고 서버에 보내지 않습니다. 파일을 열 수 없으면 이전 이미지를 유지합니다. 새로 고침하면 처음 이미지로 돌아갑니다.
 
-1. 📥 이 저장소를 클론하거나 `MultipleLookup.tsx` 컴포넌트를 프로젝트에 복사합니다.
-2. 📦 필요한 의존성(`next`, `react`, `react-dom`)이 설치되어 있는지 확인합니다.
-3. 🖼️ 화살표 이미지(`arrow-ui.svg`)를 Next.js 프로젝트의 public 디렉토리에 배치합니다.
+## 컴포넌트 사용법
 
-## 🛠️ 사용법
-
-Next.js 애플리케이션에서 Arrow UI 컴포넌트를 사용하는 방법:
-
-```jsx
-import MultipleLookup from './components/MultipleLookup';
+```tsx
+import MultipleLookup from "../components/MultipleLookup";
 
 export default function Home() {
-  const rowNumber = 10; // 행의 수
-  const colNumber = 10; // 열의 수
-
   return (
-    <main className="flex flex-wrap justify-center h-screen w-screen bg-black">
-      <MultipleLookup colNumber={colNumber} rowNumber={rowNumber} />
+    <main className="flex flex-wrap justify-center h-full w-full bg-black">
+      <MultipleLookup rowNumber={20} colNumber={20} />
     </main>
   );
 }
 ```
 
-## 🎛️ Props
+| 속성 | 타입 | 용도 |
+| --- | --- | --- |
+| `rowNumber` | `number` | 행 수를 지정합니다. |
+| `colNumber` | `number` | 열 수를 지정합니다. |
+| `initialImage` | `string` | 처음 표시할 이미지 경로입니다. 생략하면 `/arrow-ui.svg`를 사용합니다. |
 
-`MultipleLookup` 컴포넌트는 다음 props를 받습니다:
+다른 Next.js 프로젝트에서 사용하려면 [컴포넌트](components/MultipleLookup.tsx)와 [기본 화살표](public/arrow-ui.svg)를 복사하세요. 레이아웃은 Tailwind CSS를 사용하며 파일 선택 영역의 스타일은 [globals.css](app/globals.css)의 `.filebox`에 있습니다.
 
-- 📏 `rowNumber`: 화살표 그리드의 행 수
-- 📐 `colNumber`: 화살표 그리드의 열 수
+## 동작 원리
 
-## 🔍 작동 원리
+- 처음에는 화면 중앙을 향합니다. 이후에는 마우스, 펜 또는 첫 번째 손가락의 마지막 위치를 따라갑니다.
+- 한 프레임에 여러 번 입력이 들어와도 `requestAnimationFrame`에서 마지막 좌표만 반영합니다. 움직일 때마다 React가 그리드 전체를 다시 렌더링하지 않습니다.
+- 화면이나 그리드 크기가 바뀌거나 스크롤하면 각 칸의 중심을 다시 측정합니다. 포인터에서 800px 이상 떨어진 화살표는 보이지 않습니다. 이 거리는 `FADE_DISTANCE`로 조절합니다.
 
-1. 🏗️ 컴포넌트는 지정된 행과 열 수에 따라 화살표 그리드를 생성합니다.
-2. 👀 `useEffect` 훅을 사용하여 화면 전체의 마우스 또는 터치 움직임을 추적합니다.
-3. 🔄 그리드의 각 화살표에 대해:
-   - 📐 화살표의 위치와 커서 위치 사이의 각도를 기반으로 회전을 계산합니다.
-   - 🌫️ 화살표와 커서 사이의 거리에 따라 투명도를 결정합니다.
-4. ⚡ 컴포넌트는 커서가 움직일 때 실시간으로 각 화살표의 회전과 투명도를 업데이트합니다.
+## 검증
 
-## 🎨 커스터마이징
+```sh
+npm run lint
+npm run build
+npx playwright install chromium webkit
+npm test
+npm test -- --browser=webkit
+```
 
-다음을 수정하여 Arrow UI의 외관과 동작을 사용자 정의할 수 있습니다:
+Playwright가 테스트용 서버를 자동으로 실행합니다. 설치된 Google Chrome을 쓰려면 `PLAYWRIGHT_CHANNEL=chrome npm test`를 실행하세요. 연속 입력, 첫 터치와 두 번째 손가락, 회전 방향, 화면 크기 변경, 이미지 교체와 오류 복구를 검사합니다.
 
-- 🖼️ public 디렉토리의 `arrow-ui.svg`를 교체하여 화살표 이미지를 변경합니다.
-- 🔧 `useEffect` 훅의 투명도 계산을 조정하여 페이드 효과를 변경합니다.
-- 🎭 컴포넌트의 CSS 클래스를 수정하여 레이아웃과 스타일을 변경합니다.
+## 기여
 
-## 📜 라이선스
-
-[여기에 선택한 라이선스를 추가하세요]
-
-## 🤝 기여
-
-기여는 언제나 환영합니다! Pull Request를 자유롭게 제출해 주세요.
+버그를 발견하면 사용한 브라우저와 재현 방법을 이슈에 남겨 주세요. Pull Request도 환영합니다.

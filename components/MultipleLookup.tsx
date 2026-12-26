@@ -1,6 +1,7 @@
 "use client";
+
 import Image from "next/image";
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
 
 interface MultipleLookupProps {
   colNumber: number;
@@ -8,151 +9,130 @@ interface MultipleLookupProps {
   initialImage?: string;
 }
 
-const MultipleLookup: React.FC<MultipleLookupProps> = ({
+const FADE_DISTANCE = 800;
+
+export default function MultipleLookup({
   colNumber,
   rowNumber,
   initialImage,
-}) => {
-  const [isMounted, setIsMounted] = useState(false);
-
-  // 2차원 배열 초기화 수정
-  const [rotations, setRotations] = useState(() =>
-    Array(rowNumber)
-      .fill(0)
-      .map(() => Array(colNumber).fill(0))
-  );
-
-  const [opacity, setOpacity] = useState(() =>
-    Array(rowNumber)
-      .fill(0)
-      .map(() => Array(colNumber).fill(0))
-  );
-
-  // null로 초기화하여 hydration 불일치 방지
-  const [mouseX, setMouseX] = useState<number | null>(null);
-  const [mouseY, setMouseY] = useState<number | null>(null);
-  const arrowRefs = useRef<HTMLDivElement[]>([]);
-  const [image, setImage] = useState<string | null>(initialImage || null);
-  const [rotation, setRotation] = useState(0);
-  const [scale, setScale] = useState(1);
-  const imageRef = useRef<HTMLImageElement>(null);
-
-  const debouncedSetMousePosition = useCallback(
-    debounce((x: number, y: number) => {
-      setMouseX(x);
-      setMouseY(y);
-    }, 10),
-    []
-  );
-
-  // 마운트 상태 관리
-  useEffect(() => {
-    setIsMounted(true);
-    // 초기 마우스 위치 설정
-    setMouseX(window.innerWidth / 2);
-    setMouseY(window.innerHeight / 2);
-  }, []);
+}: MultipleLookupProps) {
+  const fileInputId = useId();
+  const [uploadedImage, setUploadedImage] = useState<string>();
+  const [uploadFailed, setUploadFailed] = useState(false);
+  const image = uploadedImage || initialImage;
+  const gridRef = useRef<HTMLDivElement>(null);
+  const pointer = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
-    if (!isMounted) return;
+    const grid = gridRef.current;
+    if (!grid) return;
 
-    const handleMouseMove = (e: MouseEvent | TouchEvent) => {
-      if (e instanceof MouseEvent) {
-        debouncedSetMousePosition(e.clientX, e.clientY);
-      } else if (e instanceof TouchEvent && e.touches.length > 0) {
-        debouncedSetMousePosition(e.touches[0].clientX, e.touches[0].clientY);
+    const arrows = Array.from(grid.querySelectorAll("img"), (img) => ({
+      img,
+      x: 0,
+      y: 0,
+      angle: 0,
+    }));
+    let frame: number | null = null;
+    let needsMeasurement = true;
+
+    function draw() {
+      frame = null;
+      if (needsMeasurement) {
+        // Measure unrotated cells before writing any transforms.
+        for (const arrow of arrows) {
+          const box = arrow.img.parentElement!.getBoundingClientRect();
+          arrow.x = box.left + box.width / 2;
+          arrow.y = box.top + box.height / 2;
+        }
+        needsMeasurement = false;
       }
-    };
 
-    document.body.addEventListener("mousemove", handleMouseMove);
-    document.body.addEventListener("touchmove", handleMouseMove);
+      const target = pointer.current ?? {
+        x: window.innerWidth / 2,
+        y: window.innerHeight / 2,
+      };
+      for (const arrow of arrows) {
+        const dx = target.x - arrow.x;
+        const dy = target.y - arrow.y;
+        const distance = Math.hypot(dx, dy);
+        if (distance > 0) {
+          const angle = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
+          // Use the closest equivalent angle so crossing north takes the short arc.
+          arrow.angle = angle + 360 * Math.round((arrow.angle - angle) / 360);
+          arrow.img.style.transform = `rotate(${arrow.angle}deg)`;
+        }
+        arrow.img.style.opacity = String(
+          Math.max(0, 1 - distance / FADE_DISTANCE)
+        );
+      }
+    }
+
+    function scheduleDraw() {
+      if (frame === null) frame = requestAnimationFrame(draw);
+    }
+
+    function track(event: PointerEvent) {
+      if (!event.isPrimary) return;
+      pointer.current = { x: event.clientX, y: event.clientY };
+      scheduleDraw();
+    }
+
+    function refreshLayout() {
+      needsMeasurement = true;
+      scheduleDraw();
+    }
+
+    const observer = new ResizeObserver(refreshLayout);
+    observer.observe(grid);
+    window.addEventListener("pointerdown", track);
+    window.addEventListener("pointermove", track);
+    window.addEventListener("resize", refreshLayout);
+    window.addEventListener("scroll", refreshLayout, true);
+    scheduleDraw();
 
     return () => {
-      document.body.removeEventListener("mousemove", handleMouseMove);
-      document.body.removeEventListener("touchmove", handleMouseMove);
+      observer.disconnect();
+      window.removeEventListener("pointerdown", track);
+      window.removeEventListener("pointermove", track);
+      window.removeEventListener("resize", refreshLayout);
+      window.removeEventListener("scroll", refreshLayout, true);
+      if (frame !== null) cancelAnimationFrame(frame);
     };
-  }, [isMounted, debouncedSetMousePosition]);
-
-  function debounce<T extends (...args: any[]) => void>(
-    callback: T,
-    delay: number
-  ) {
-    let timeoutId: NodeJS.Timeout;
-    return (...args: Parameters<T>) => {
-      clearTimeout(timeoutId);
-      timeoutId = setTimeout(() => callback(...args), delay);
-    };
-  }
+  }, [colNumber, rowNumber]);
 
   useEffect(() => {
-    if (!isMounted || mouseX === null || mouseY === null) return;
+    return () => {
+      if (uploadedImage) URL.revokeObjectURL(uploadedImage);
+    };
+  }, [uploadedImage]);
 
-    const newRotation = Array(rowNumber)
-      .fill(0)
-      .map(() => Array(colNumber).fill(0));
-    const newOpacity = Array(rowNumber)
-      .fill(0)
-      .map(() => Array(colNumber).fill(0));
+  async function handleImageUpload(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
 
-    for (let rowIndex = 0; rowIndex < rowNumber; rowIndex++) {
-      for (let colIndex = 0; colIndex < colNumber; colIndex++) {
-        const ref = arrowRefs.current[rowIndex * colNumber + colIndex];
-        if (!ref) continue;
-
-        const boundingBox = ref.getBoundingClientRect();
-        const cellCenterX = boundingBox.x + boundingBox.width / 2;
-        const cellCenterY = boundingBox.y + boundingBox.height / 2;
-
-        const angle =
-          Math.atan2(mouseY - cellCenterY, mouseX - cellCenterX) *
-          (180 / Math.PI);
-        newRotation[rowIndex][colIndex] = (angle + 360 + 90) % 360;
-
-        const distance = Math.hypot(mouseX - cellCenterX, mouseY - cellCenterY);
-        const opacity = Math.max(0, Math.min(1, 1 - distance / 800));
-        newOpacity[rowIndex][colIndex] = opacity;
+    // Verify one local URL before sharing it across all the cells.
+    const url = URL.createObjectURL(file);
+    const preview = new window.Image();
+    preview.src = url;
+    const isCurrent = () => input.isConnected && input.files?.[0] === file;
+    try {
+      await preview.decode();
+    } catch {
+      URL.revokeObjectURL(url);
+      if (isCurrent()) {
+        input.value = "";
+        setUploadFailed(true);
       }
+      return;
     }
-
-    setRotations(newRotation);
-    setOpacity(newOpacity);
-  }, [mouseX, mouseY, isMounted, rowNumber, colNumber]);
-
-  const handleImageUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (e) => setImage(e.target?.result as string);
-      reader.readAsDataURL(file);
+    if (!isCurrent()) {
+      URL.revokeObjectURL(url);
+      return;
     }
-  };
-
-  const handleMouseMove = (e: MouseEvent) => {
-    if (!imageRef.current || !isMounted) return;
-
-    const { left, top, width, height } =
-      imageRef.current.getBoundingClientRect();
-    const centerX = left + width / 2;
-    const centerY = top + height / 2;
-
-    const angle = Math.atan2(e.clientY - centerY, e.clientX - centerX);
-    setRotation(angle * (180 / Math.PI));
-
-    const distance = Math.hypot(e.clientX - centerX, e.clientY - centerY);
-    const maxDistance = Math.max(width, height);
-    setScale(1 + (distance / maxDistance) * 0.5);
-  };
-
-  useEffect(() => {
-    if (!isMounted) return;
-
-    window.addEventListener("mousemove", handleMouseMove);
-    return () => window.removeEventListener("mousemove", handleMouseMove);
-  }, [isMounted]);
-
-  // 마운트되기 전에는 아무것도 렌더링하지 않음
-  if (!isMounted) {
-    return null;
+    setUploadedImage(url);
+    setUploadFailed(false);
   }
 
   return (
@@ -163,62 +143,50 @@ const MultipleLookup: React.FC<MultipleLookupProps> = ({
             className="upload-name w-full sm:w-auto"
             placeholder="이미지 파일 업로드"
             readOnly
-            value={image ? "파일 선택됨" : ""}
+            aria-label="이미지 선택 상태"
+            value={
+              uploadFailed
+                ? "이미지를 열 수 없습니다"
+                : image
+                  ? "파일 선택됨"
+                  : ""
+            }
           />
-          <label htmlFor="file" className="sm:mt-0 sm:ml-2">
+          <label htmlFor={fileInputId} className="sm:mt-0 sm:ml-2">
             Custom
           </label>
           <input
             type="file"
-            id="file"
+            id={fileInputId}
             accept="image/*"
             onChange={handleImageUpload}
           />
         </div>
       </div>
-      <section className="w-full h-full">
-        <div className="inline-block min-w-full">
-          {Array(rowNumber)
-            .fill(0)
-            .map((_, rowIndex) => (
-              <div key={rowIndex} className="flex flex-nowrap">
-                {Array(colNumber)
-                  .fill(0)
-                  .map((_, colIndex) => (
-                    <div key={`${rowIndex}-${colIndex}`}>
-                      <div
-                        ref={(elem) => {
-                          if (elem) {
-                            arrowRefs.current[rowIndex * colNumber + colIndex] =
-                              elem;
-                          }
-                        }}
-                        className="w-full h-full"
-                      >
-                        <Image
-                          className="object-cover"
-                          src={image ? image : "/arrow-ui.svg"}
-                          alt="arrow"
-                          width={100}
-                          height={100}
-                          priority
-                          style={{
-                            transform: `rotate(${
-                              rotations[rowIndex]?.[colIndex] ?? 0
-                            }deg) scale(${scale})`,
-                            opacity: opacity[rowIndex]?.[colIndex] ?? 0,
-                            transition: "transform 0.1s ease-out",
-                          }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-              </div>
-            ))}
+      <section className="w-full h-full touch-pinch-zoom">
+        <div ref={gridRef} className="inline-block min-w-full">
+          {Array.from({ length: rowNumber }, (_, row) => (
+            <div key={row} className="flex flex-nowrap">
+              {Array.from({ length: colNumber }, (_, col) => (
+                <div key={col}>
+                  <div className="w-full h-full">
+                    <Image
+                      className="object-cover opacity-0"
+                      src={image || "/arrow-ui.svg"}
+                      alt=""
+                      width={100}
+                      height={100}
+                      draggable={false}
+                      loading="eager"
+                      style={{ transition: "transform 0.1s ease-out" }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ))}
         </div>
       </section>
     </>
   );
-};
-
-export default MultipleLookup;
+}
