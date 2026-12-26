@@ -15,6 +15,14 @@ npm run dev
 
 그리드 위에서 손가락이나 마우스를 누른 채 움직여 보세요. 화살표가 가리키는 방향이 바뀌고 지나간 자리에 선택한 팔레트의 색으로 잔상이 남습니다. 잔상은 0.5초에 걸쳐 사라집니다. 물결은 처음 누를 때만 생깁니다. 기기에서 동작 줄이기를 켜면 화살표만 움직입니다.
 
+## Arrow Menu
+
+화면 아래쪽의 **Projects**나 **About** 근처로 마우스를 옮기거나 손가락으로 드래그해 보세요. 가까운 메뉴가 흰색으로 바뀌고 주변 화살표가 그 항목을 가리킵니다. 멀리 있는 화살표는 계속 포인터를 따라갑니다. 키보드로는 Tab 키를 눌러 두 항목 사이를 이동할 수 있습니다.
+
+그리드에서 드래그를 시작해 메뉴 위에서 손을 떼도 링크가 열리지 않습니다. 메뉴를 직접 누르거나 키보드로 선택한 뒤 Enter 키를 누르면 **Projects**는 [GitHub 저장소 목록](https://github.com/betterthanhajin?tab=repositories)을, **About**은 [이력서](https://better.md/)를 새 탭에서 엽니다.
+
+화살표만 보고 싶다면 **Grid**에서 **Arrow Menu**의 체크를 해제하세요. 선택한 이미지와 팔레트, 화살표 크기와 밀도는 그대로 유지됩니다.
+
 ## 컬러 팔레트 선택
 
 상단의 **Grid**를 열고 **컬러 팔레트**에서 색상표를 고른 뒤 그리드를 눌러 보세요. 선택한 색이 물결을 따라 퍼졌다가 0.5초에 걸쳐 사라집니다. 메뉴를 닫아도 **Grid** 버튼 아래의 색 띠로 현재 팔레트를 확인할 수 있습니다.
@@ -50,10 +58,20 @@ npm run dev
 ```tsx
 import MultipleLookup from "../components/MultipleLookup";
 
+const menuItems = [
+  { label: "Projects", href: "/projects" },
+  { label: "About", href: "/about" },
+];
+
 export default function Home() {
   return (
     <main className="flex h-full w-full flex-col bg-black supports-[height:100dvh]:h-dvh">
-      <MultipleLookup rowNumber="auto" colNumber={20} rippleColors="rainbow" />
+      <MultipleLookup
+        rowNumber="auto"
+        colNumber={20}
+        rippleColors="rainbow"
+        menuItems={menuItems}
+      />
     </main>
   );
 }
@@ -65,12 +83,13 @@ export default function Home() {
 | `colNumber` | `number` | 열 수를 지정합니다. |
 | `imageScale` | `number` | 각 칸에 표시할 이미지의 배율입니다. 기본값은 `1`입니다. |
 | `controls` | `ReactNode` | 파일 선택 영역 오른쪽에 표시할 컨트롤입니다. 데모에서는 [GridControls](app/GridControls.tsx)를 사용합니다. |
+| `menuItems` | `readonly ArrowMenuItem[]` | 표시할 이름(`label`)과 링크 주소(`href`)를 지정합니다. 생략하거나 빈 배열을 넘기면 메뉴가 나타나지 않습니다. |
 | `initialImage` | `string` | 처음 표시할 이미지 경로입니다. 생략하면 `/arrow-ui.svg`를 사용합니다. |
 | `rippleColors` | `[string, string, string]` 또는 `"rainbow"` | 물결과 드래그 잔상에 쓸 CSS 색상 세 개 또는 무지개 모드를 지정합니다. 생략하면 색상과 잔상 없이 물결만 표시합니다. |
 
 자동으로 행 수를 조절하려면 위 예시처럼 부모 요소에 높이를 지정하고 `flex flex-col`을 적용하세요. 이미지 비율이 달라도 각 칸의 크기는 그대로 유지합니다.
 
-다른 Next.js 프로젝트에서 사용하려면 [컴포넌트](components/MultipleLookup.tsx), [잔상을 그리는 모듈](components/dragTrail.ts), [기본 화살표](public/arrow-ui.svg)를 복사하세요. 레이아웃은 Tailwind CSS를 사용합니다. [globals.css](app/globals.css)에서 파일 선택 영역의 `.filebox`와 색상 효과의 `.ripple-color` 스타일도 함께 복사하세요.
+다른 Next.js 프로젝트에서 사용하려면 [컴포넌트](components/MultipleLookup.tsx), [메뉴](components/ArrowMenu.tsx), [잔상을 그리는 모듈](components/dragTrail.ts), [기본 화살표](public/arrow-ui.svg)를 복사하세요. 레이아웃은 Tailwind CSS를 사용합니다. [globals.css](app/globals.css)에서 파일 선택 영역의 `.filebox`, 메뉴의 `.arrow-menu`, 색상 효과의 `.ripple-color` 스타일도 함께 복사하세요.
 
 ## 동작 원리
 
@@ -90,7 +109,7 @@ npm test
 npm test -- --browser=webkit
 ```
 
-Playwright가 테스트용 서버를 자동으로 실행합니다. 설치된 Google Chrome을 쓰려면 `PLAYWRIGHT_CHANNEL=chrome npm test`를 실행하세요. 포인터 추적, 물결과 드래그 잔상, 팔레트 선택과 링크, 동작 줄이기, 화면 회전, 크기와 밀도 조절, 이미지 교체와 오류 복구를 검사합니다.
+Playwright가 테스트용 서버를 자동으로 실행합니다. 설치된 Google Chrome을 쓰려면 `PLAYWRIGHT_CHANNEL=chrome npm test`를 실행하세요. 메뉴 주변의 화살표 방향과 키보드 조작, 포인터 추적, 물결과 드래그 잔상, 팔레트 선택과 링크, 동작 줄이기, 화면 회전, 크기와 밀도 조절, 이미지 교체와 오류 복구를 검사합니다.
 
 ## 기여
 

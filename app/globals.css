@@ -140,6 +140,47 @@ html {
   }
 }
 
+.arrow-menu {
+  position: absolute;
+  inset-inline: 12px;
+  top: 73%;
+  transform: translateY(-50%);
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px clamp(16px, 10vw, 128px);
+  pointer-events: none;
+}
+
+.arrow-menu a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: clamp(116px, 34vw, 176px);
+  min-height: clamp(50px, 7vw, 64px);
+  padding: 8px clamp(12px, 4vw, 22px);
+  background: #000;
+  color: #fff;
+  border: 1px solid;
+  box-shadow: 0 0 0 4px #000;
+  font-weight: 600;
+  font-size: clamp(16px, 2vw, 20px);
+  pointer-events: auto;
+  -webkit-user-drag: none;
+}
+
+.arrow-menu a[data-near] {
+  color: #000;
+  background: #fff;
+  border-color: #fff;
+}
+
+.arrow-menu a:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 3px;
+}
+
 /* Tint the arrows and leave a softer wash of light between cells. */
 .ripple-color,
 .ripple-color::before,

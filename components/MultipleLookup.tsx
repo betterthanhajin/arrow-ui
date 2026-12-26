@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import { createDragTrail, type Palette } from "./dragTrail";
+import { ArrowMenu, menuTarget, type ArrowMenuItem } from "./ArrowMenu";
 
 export type RippleColors = Palette | "rainbow";
 
@@ -21,6 +22,7 @@ interface MultipleLookupProps {
   initialImage?: string;
   imageScale?: number;
   controls?: ReactNode;
+  menuItems?: readonly ArrowMenuItem[];
   rippleColors?: RippleColors;
 }
 
@@ -150,6 +152,7 @@ export default function MultipleLookup({
   initialImage,
   imageScale = 1,
   controls,
+  menuItems,
   rippleColors,
 }: MultipleLookupProps) {
   const fileInputId = useId();
@@ -166,6 +169,7 @@ export default function MultipleLookup({
     : 0;
   const rows = auto ? autoRows : rowNumber;
   const gridRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLElement>(null);
   const colorRef = useRef<HTMLDivElement>(null);
   const trailRef = useRef<HTMLCanvasElement>(null);
   const hue = useRef(0);
@@ -174,6 +178,7 @@ export default function MultipleLookup({
   useEffect(() => {
     const grid = gridRef.current;
     if (!grid) return;
+    const menu = menuRef.current;
     const colorLayer = colorRef.current;
     const trail =
       trailRef.current && rippleColors
@@ -228,9 +233,21 @@ export default function MultipleLookup({
 
       const x = (pointer.current?.x ?? window.innerWidth / 2) - bounds.left;
       const y = (pointer.current?.y ?? window.innerHeight / 2) - bounds.top;
+      const target = menu && menuTarget(menu, pointer.current);
+      const tx = target ? target.center.x - bounds.left : x;
+      const ty = target ? target.center.y - bounds.top : y;
       for (const arrow of arrows) {
-        const dx = x - arrow.x;
-        const dy = y - arrow.y;
+        // Fully aim nearby arrows at the link. Blend back to pointer tracking
+        // across the outer ring so there is no hard edge in the field.
+        const reach = target
+          ? Math.max(
+              0,
+              Math.min(1, (200 - Math.hypot(tx - arrow.x, ty - arrow.y)) / 80),
+            )
+          : 0;
+        const weight = reach * (target?.strength ?? 0);
+        const dx = x + (tx - x) * weight - arrow.x;
+        const dy = y + (ty - y) * weight - arrow.y;
         const distance = Math.hypot(dx, dy);
         if (distance > 0) {
           const angle = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
@@ -273,6 +290,17 @@ export default function MultipleLookup({
       scheduleDraw();
     }
 
+    function focusMenu(event: FocusEvent) {
+      if (
+        event.target instanceof Element &&
+        event.target.matches(":focus-visible")
+      ) {
+        // The next pointer move takes over without stealing keyboard focus.
+        pointer.current = null;
+        scheduleDraw();
+      }
+    }
+
     const startRipple = (event: PointerEvent) => {
       if (!event.isPrimary || event.button !== 0) return;
       // WebKit can update an existing MediaQueryList after the next pointer event.
@@ -295,6 +323,11 @@ export default function MultipleLookup({
 
     const observer = new ResizeObserver(scheduleDraw);
     observer.observe(grid);
+    if (menu) {
+      observer.observe(menu);
+      menu.addEventListener("focusin", focusMenu);
+      menu.addEventListener("focusout", scheduleDraw);
+    }
     reducedMotion.addEventListener("change", cancelEffects);
     grid.addEventListener("pointerdown", startRipple);
     window.addEventListener("pointerdown", track);
@@ -310,6 +343,8 @@ export default function MultipleLookup({
 
     return () => {
       observer.disconnect();
+      menu?.removeEventListener("focusin", focusMenu);
+      menu?.removeEventListener("focusout", scheduleDraw);
       grid.removeEventListener("pointerdown", startRipple);
       reducedMotion.removeEventListener("change", cancelEffects);
       cancelEffects();
@@ -324,7 +359,7 @@ export default function MultipleLookup({
       window.removeEventListener("scroll", scheduleDraw, true);
       if (frame !== null) cancelAnimationFrame(frame);
     };
-  }, [auto, area, colNumber, rows, rippleColors]);
+  }, [auto, area, colNumber, rows, rippleColors, menuItems]);
 
   useEffect(() => {
     return () => {
@@ -405,7 +440,7 @@ export default function MultipleLookup({
         </div>
       </div>
       <section
-        className={`w-full select-none touch-pinch-zoom ${auto ? "min-h-0 flex-1 overflow-hidden" : "h-full"}`}
+        className={`relative w-full select-none touch-pinch-zoom ${auto ? "min-h-0 flex-1 overflow-hidden" : "h-full"}`}
       >
         <div
           ref={gridRef}
@@ -430,6 +465,7 @@ export default function MultipleLookup({
             </>
           )}
         </div>
+        {!!menuItems?.length && <ArrowMenu ref={menuRef} items={menuItems} />}
       </section>
     </>
   );
