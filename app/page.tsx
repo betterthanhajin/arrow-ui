@@ -13,11 +13,12 @@ const palettes = new Map<string, RippleColors>([
 ]);
 
 export default function Home() {
-  const [colors, setColors] = useState<RippleColors>();
+  const [colors, setColors] = useState<RippleColors>("rainbow");
 
   useEffect(() => {
-    const palette = new URLSearchParams(window.location.search).get("palette");
-    if (palette) setColors(palettes.get(palette));
+    const name = new URLSearchParams(window.location.search).get("palette");
+    const palette = name && palettes.get(name);
+    if (palette) setColors(palette);
   }, []);
 
   return (

@@ -15,14 +15,14 @@ npm run dev
 
 손가락을 떼지 않고 드래그하면 화살표가 손가락을 따라 방향을 바꿉니다. 물결은 처음 누를 때만 생깁니다. 기기에서 동작 줄이기를 켜면 물결은 멈추고 방향 추적은 그대로 작동합니다.
 
-물결에 색을 입히려면 아래 링크를 열고 그리드를 눌러 보세요. 색은 화살표가 움직이는 속도에 맞춰 퍼지고 물결이 지나간 뒤 서서히 사라집니다. 주소에서 `palette`를 빼면 흑백으로 돌아갑니다.
+기본 데모에서는 그리드를 누를 때마다 무지개 순서로 물결의 색이 바뀝니다. 색은 물결을 따라 퍼졌다가 0.5초에 걸쳐 사라집니다. 다른 색 조합은 아래 링크에서 확인할 수 있습니다.
 
 | 로컬 데모 | 색이 바뀌는 순서 |
 | --- | --- |
+| [rainbow](http://localhost:3000/?palette=rainbow) (기본값) | 누를 때마다 다음 색으로 바뀝니다. |
 | [ocean](http://localhost:3000/?palette=ocean) | 청록 → 파랑 → 보라 |
 | [dusk](http://localhost:3000/?palette=dusk) | 분홍 → 보라 → 하늘색 |
 | [sunset](http://localhost:3000/?palette=sunset) | 노랑 → 주황 → 코랄 |
-| [rainbow](http://localhost:3000/?palette=rainbow) | 누를 때마다 다음 색으로 바뀝니다. |
 
 **Custom**을 누르면 기기에 있는 이미지로 화살표를 바꿀 수 있습니다. 선택한 파일은 브라우저에서만 열고 서버에 보내지 않습니다. 파일을 열 수 없으면 이전 이미지를 유지합니다. 새로 고침하면 처음 이미지로 돌아갑니다.
 
@@ -34,7 +34,7 @@ import MultipleLookup from "../components/MultipleLookup";
 export default function Home() {
   return (
     <main className="flex h-full w-full flex-col bg-black supports-[height:100dvh]:h-dvh">
-      <MultipleLookup rowNumber="auto" colNumber={20} />
+      <MultipleLookup rowNumber="auto" colNumber={20} rippleColors="rainbow" />
     </main>
   );
 }
