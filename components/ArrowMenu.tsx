@@ -23,6 +23,8 @@ export interface ArrowMenuProps {
   rippleColors?: RippleColors | null;
   /** Track the entire window when using the menu as a full-page background. */
   trackWindow?: boolean;
+  /** Follow vertical page or ancestor scrolling, allowing native touch panning. */
+  followScroll?: boolean;
   className?: string;
   style?: CSSProperties;
 }
@@ -43,6 +45,7 @@ export function ArrowMenu({
   imageScale = 1,
   rippleColors = "rainbow",
   trackWindow = false,
+  followScroll = false,
   className,
   style,
 }: ArrowMenuProps) {
@@ -87,6 +90,56 @@ export function ArrowMenu({
     let trackingChanged = true;
     let frame: number | null = null;
     let previousBounds: DOMRect | undefined;
+    let direction = 0;
+    let restoreTimer: number | undefined;
+
+    // A code viewer or an adjacent panel should never steer this menu.
+    const offsets = new Map<Element, number>();
+    if (followScroll) {
+      for (let el = surface.parentElement; el; el = el.parentElement) {
+        offsets.set(el, scrollPosition(el));
+      }
+    }
+
+    function restoreTracking() {
+      window.clearTimeout(restoreTimer);
+      if (!direction) return;
+      direction = 0;
+      scheduleDraw();
+    }
+
+    function handleScroll(event: Event) {
+      const target =
+        event.target === document ? document.scrollingElement : event.target;
+      if (!(target instanceof Element) || !target.contains(surface)) return;
+      if (followScroll) {
+        const position = scrollPosition(target);
+        const delta = position - (offsets.get(target) ?? position);
+        offsets.set(target, position);
+        // In WebKit the cached media query may still have the previous value.
+        if (
+          delta &&
+          (direction || !window.matchMedia(REDUCED_MOTION).matches)
+        ) {
+          window.clearTimeout(restoreTimer);
+          restoreTimer = window.setTimeout(restoreTracking, 480);
+          // The field is uniform while scrolling. Redraw only on reversal.
+          if (Math.sign(delta) === direction) return;
+          if (!direction) {
+            cancelEffects();
+            menu?.querySelector("a[data-near]")?.removeAttribute("data-near");
+          }
+          direction = Math.sign(delta);
+        }
+      }
+      scheduleDraw();
+    }
+
+    function motionChanged(event: MediaQueryListEvent) {
+      if (!event.matches) return;
+      cancelEffects();
+      restoreTracking();
+    }
 
     function cancelEffects() {
       trail?.clear();
@@ -130,6 +183,20 @@ export function ArrowMenu({
         : trackWindow
           ? window.innerHeight / 2 - bounds.top
           : bounds.height / 2;
+      if (direction) {
+        for (const arrow of arrows) {
+          const ratio = arrow.y / (bounds.height || 1);
+          const leading = direction > 0 ? ratio : 1 - ratio;
+          pointArrow(
+            arrow,
+            direction > 0 ? 180 : 0,
+            0.35 + 0.65 * leading,
+            true,
+          );
+        }
+        return;
+      }
+
       const target = menu && menuTarget(menu, pointer.current);
       const tx = target ? target.center.x - bounds.left : x;
       const ty = target ? target.center.y - bounds.top : y;
@@ -146,14 +213,11 @@ export function ArrowMenu({
         const dx = x + (tx - x) * weight - arrow.x;
         const dy = y + (ty - y) * weight - arrow.y;
         const distance = Math.hypot(dx, dy);
-        if (distance > 0) {
-          const angle = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
-          // Use the closest equivalent angle so crossing north takes the short arc.
-          arrow.angle = angle + 360 * Math.round((arrow.angle - angle) / 360);
-        }
-        arrow.img.style.transform = `rotate(${arrow.angle}deg) scale(var(--arrow-scale))`;
-        arrow.opacity = Math.max(0, 1 - distance / FADE_DISTANCE);
-        arrow.img.style.opacity = String(arrow.opacity);
+        const angle =
+          distance > 0
+            ? (Math.atan2(dy, dx) * 180) / Math.PI + 90
+            : arrow.angle;
+        pointArrow(arrow, angle, Math.max(0, 1 - distance / FADE_DISTANCE));
       }
     };
 
@@ -182,6 +246,7 @@ export function ArrowMenu({
 
     function track(event: Event) {
       if (!(event instanceof PointerEvent) || !event.isPrimary) return;
+      if (event.type === "pointerdown") restoreTracking();
       pointer.current = { x: event.clientX, y: event.clientY };
       if (event.type === "pointermove") trail?.move(event);
       scheduleDraw();
@@ -193,6 +258,7 @@ export function ArrowMenu({
         event.target.matches(":focus-visible")
       ) {
         // The next pointer move takes over without stealing keyboard focus.
+        restoreTracking();
         pointer.current = null;
         scheduleDraw();
       }
@@ -225,7 +291,7 @@ export function ArrowMenu({
       menu.addEventListener("focusin", focusMenu);
       menu.addEventListener("focusout", scheduleDraw);
     }
-    reducedMotion.addEventListener("change", cancelEffects);
+    reducedMotion.addEventListener("change", motionChanged);
     grid.addEventListener("pointerdown", startRipple);
     pointerTarget.addEventListener("pointerdown", track);
     pointerTarget.addEventListener("pointermove", track);
@@ -235,15 +301,16 @@ export function ArrowMenu({
       window.addEventListener("blur", trail.clear);
     }
     window.addEventListener("resize", scheduleDraw);
-    window.addEventListener("scroll", scheduleDraw, true);
+    window.addEventListener("scroll", handleScroll, true);
     scheduleDraw();
 
     return () => {
       observer.disconnect();
+      window.clearTimeout(restoreTimer);
       menu?.removeEventListener("focusin", focusMenu);
       menu?.removeEventListener("focusout", scheduleDraw);
       grid.removeEventListener("pointerdown", startRipple);
-      reducedMotion.removeEventListener("change", cancelEffects);
+      reducedMotion.removeEventListener("change", motionChanged);
       cancelEffects();
       pointerTarget.removeEventListener("pointerdown", track);
       pointerTarget.removeEventListener("pointermove", track);
@@ -253,13 +320,27 @@ export function ArrowMenu({
         window.removeEventListener("blur", trail.clear);
       }
       window.removeEventListener("resize", scheduleDraw);
-      window.removeEventListener("scroll", scheduleDraw, true);
+      window.removeEventListener("scroll", handleScroll, true);
       if (frame !== null) cancelAnimationFrame(frame);
     };
-  }, [auto, area, colNumber, rows, rippleColors, menuItems, trackWindow]);
+  }, [
+    auto,
+    area,
+    colNumber,
+    rows,
+    rippleColors,
+    menuItems,
+    trackWindow,
+    followScroll,
+  ]);
 
   return (
-    <section data-arrow-menu="" className={className} style={style}>
+    <section
+      data-arrow-menu=""
+      data-follow-scroll={followScroll || undefined}
+      className={className}
+      style={style}
+    >
       {/* Preserve the literal CSS in server HTML. Never interpolate props here. */}
       <style dangerouslySetInnerHTML={{ __html: styles }} />
       <div
@@ -377,6 +458,25 @@ interface Arrow {
   angle: number;
   opacity: number;
   pulsing: boolean;
+}
+
+// Ignore rubber-band overscroll at either edge on touch devices.
+function scrollPosition(el: Element) {
+  return Math.max(0, Math.min(el.scrollTop, el.scrollHeight - el.clientHeight));
+}
+
+function pointArrow(
+  arrow: Arrow,
+  angle: number,
+  opacity: number,
+  scrolling = false,
+) {
+  // Use the closest equivalent angle so crossing north takes the short arc.
+  arrow.angle = angle + 360 * Math.round((arrow.angle - angle) / 360);
+  const shift = scrolling ? " translateY(-18%)" : "";
+  arrow.img.style.transform = `rotate(${arrow.angle}deg)${shift} scale(var(--arrow-scale))`;
+  arrow.opacity = opacity;
+  arrow.img.style.opacity = String(opacity);
 }
 
 // Each cell gets one outward push and a smaller rebound. Rotation stays independent.
@@ -623,6 +723,9 @@ const styles = `
   touch-action: pinch-zoom;
   container-type: inline-size;
 }
+[data-arrow-menu][data-follow-scroll] {
+  touch-action: pan-y pinch-zoom;
+}
 [data-arrow-menu],
 [data-arrow-menu] * {
   box-sizing: border-box;
@@ -648,6 +751,11 @@ const styles = `
   object-fit: contain;
   opacity: 0;
   transition: transform 0.1s ease-out;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-arrow-menu][data-follow-scroll] .arrow-cell img {
+    transition: transform 0.16s ease-out, opacity 0.16s ease-out;
+  }
 }
 [data-arrow-menu] .arrow-trail {
   position: absolute;

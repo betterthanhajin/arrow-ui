@@ -13,6 +13,8 @@ export default function GridControls({
   onPaletteChange,
   showMenu,
   onMenuChange,
+  followScroll,
+  onScrollChange,
 }: {
   value: Grid;
   onChange: (next: Grid) => void;
@@ -20,6 +22,8 @@ export default function GridControls({
   onPaletteChange: (next: Palette) => void;
   showMenu: boolean;
   onMenuChange: (visible: boolean) => void;
+  followScroll: boolean;
+  onScrollChange: (enabled: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -57,7 +61,7 @@ export default function GridControls({
       <button
         ref={toggle}
         type="button"
-        title={`화살표 크기, 밀도, 메뉴와 컬러 팔레트 설정 (현재 ${palette.name})`}
+        title={`화살표 크기, 밀도, 메뉴, 스크롤과 컬러 팔레트 설정 (현재 ${palette.name})`}
         className="relative"
         aria-expanded={open}
         aria-controls={id}
@@ -133,16 +137,27 @@ export default function GridControls({
           </div>
         </fieldset>
         <div className="col-span-full mt-2 flex items-center justify-between border-t border-neutral-700 pt-1">
-          <label className="flex min-h-11 cursor-pointer items-center gap-2">
-            <input
-              type="checkbox"
-              className="h-5 w-5 cursor-pointer accent-white"
-              checked={showMenu}
-              onChange={(event) => onMenuChange(event.target.checked)}
-            />
-            Arrow Menu
-          </label>
-          <MenuCode {...value} palette={palette} />
+          <div>
+            <label className="flex min-h-11 cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                className="h-5 w-5 cursor-pointer accent-white"
+                checked={showMenu}
+                onChange={(event) => onMenuChange(event.target.checked)}
+              />
+              Arrow Menu
+            </label>
+            <label className="flex min-h-11 cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                className="h-5 w-5 cursor-pointer accent-white"
+                checked={followScroll}
+                onChange={(event) => onScrollChange(event.target.checked)}
+              />
+              Arrow Scroll
+            </label>
+          </div>
+          <MenuCode {...value} palette={palette} followScroll={followScroll} />
         </div>
       </div>
     </div>

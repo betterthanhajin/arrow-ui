@@ -17,6 +17,7 @@ interface MultipleLookupProps {
   initialImage?: string;
   imageScale?: number;
   controls?: ReactNode;
+  followScroll?: boolean;
   menuItems?: readonly ArrowMenuItem[];
   rippleColors?: RippleColors;
 }
@@ -27,6 +28,7 @@ export default function MultipleLookup({
   initialImage,
   imageScale = 1,
   controls,
+  followScroll,
   menuItems,
   rippleColors,
 }: MultipleLookupProps) {
@@ -120,6 +122,7 @@ export default function MultipleLookup({
         image={image || "/arrow-ui.svg"}
         imageScale={imageScale}
         rippleColors={rippleColors ?? null}
+        followScroll={followScroll}
         trackWindow
         newTab
         style={{ height: "100%", flex: rowNumber === "auto" ? 1 : undefined }}

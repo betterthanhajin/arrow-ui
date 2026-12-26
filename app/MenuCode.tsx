@@ -5,9 +5,10 @@ type Settings = {
   columns: number;
   size: number;
   palette: Palette;
+  followScroll: boolean;
 };
 
-function usage({ columns, size, palette }: Settings) {
+export function usage({ columns, size, palette, followScroll }: Settings) {
   return `import ArrowMenu from "./ArrowMenu";
 
 const items = [
@@ -18,7 +19,7 @@ const items = [
 export default function Example() {
   return (
     <ArrowMenu
-      items={items}
+      items={items}${followScroll ? "\n      followScroll" : ""}
       columns={${columns}}
       imageScale={${size / 100}}
       rippleColors={${JSON.stringify(palette.colors)}}
@@ -116,7 +117,7 @@ export default function MenuCode(settings: Settings) {
         </div>
         <p className="my-3 break-keep text-sm leading-relaxed">
           {example
-            ? "현재 크기와 밀도, 팔레트를 반영했어요. 같은 폴더에 Example.tsx로 저장하고 링크를 바꾸세요."
+            ? "현재 설정을 반영했어요. 같은 폴더에 Example.tsx로 저장하고 링크를 바꾸세요."
             : "React 프로젝트에 ArrowMenu.tsx로 저장하세요. 기본 화살표와 스타일이 들어 있어요."}
         </p>
         {!example && failed ? (

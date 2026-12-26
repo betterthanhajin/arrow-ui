@@ -26,6 +26,15 @@ html {
   overflow: hidden;
 }
 
+html:has(main[data-arrow-scroll]) {
+  overflow-y: auto;
+}
+
+body:has(main[data-arrow-scroll]) {
+  height: auto;
+  overflow: visible;
+}
+
 .filebox .upload-name {
   display: inline-block;
   min-width: 0;
@@ -193,6 +202,6 @@ html {
 
   .grid-panel > div:last-child {
     grid-column: 4;
-    grid-row: 3;
+    grid-row: 3 / 5;
   }
 }
