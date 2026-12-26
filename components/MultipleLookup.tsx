@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
+import { createRainbowTrail } from "./rainbowTrail";
 
 type Palette = readonly [string, string, string];
 export type RippleColors = Palette | "rainbow";
@@ -124,6 +125,7 @@ export default function MultipleLookup({
   const rows = auto ? autoRows : rowNumber;
   const gridRef = useRef<HTMLDivElement>(null);
   const colorRef = useRef<HTMLDivElement>(null);
+  const trailRef = useRef<HTMLCanvasElement>(null);
   const hue = useRef(0);
   const pointer = useRef<{ x: number; y: number } | null>(null);
 
@@ -131,6 +133,9 @@ export default function MultipleLookup({
     const grid = gridRef.current;
     if (!grid) return;
     const colorLayer = colorRef.current;
+    const trail = trailRef.current
+      ? createRainbowTrail(trailRef.current, TRAIL_MS)
+      : undefined;
 
     const arrows = Array.from(grid.querySelectorAll("img"), (img) => ({
       img,
@@ -146,7 +151,8 @@ export default function MultipleLookup({
     let frame: number | null = null;
     let previousBounds: DOMRect | undefined;
 
-    function cancelRipples() {
+    function cancelEffects() {
+      trail?.clear();
       if (!ripples.length) return;
       ripples = [];
       colorLayer?.style.removeProperty("--waves");
@@ -160,7 +166,7 @@ export default function MultipleLookup({
         bounds.width !== previousBounds?.width ||
         bounds.height !== previousBounds.height
       ) {
-        if (previousBounds) cancelRipples();
+        if (previousBounds) cancelEffects();
         if (auto && bounds.width > 0 && colNumber > 0) {
           // Keep cells close to square, even when the picker or browser bars resize.
           const cellSize = Math.max(12, bounds.width / colNumber);
@@ -176,8 +182,8 @@ export default function MultipleLookup({
           arrow.x = box.left - bounds.left + box.width / 2;
           arrow.y = box.top - bounds.top + box.height / 2;
         }
-        previousBounds = bounds;
       }
+      previousBounds = bounds;
 
       const x = (pointer.current?.x ?? window.innerWidth / 2) - bounds.left;
       const y = (pointer.current?.y ?? window.innerHeight / 2) - bounds.top;
@@ -202,14 +208,16 @@ export default function MultipleLookup({
         trackingChanged = false;
         updateTracking();
       }
-      if (!ripples.length) return;
-      ripples = ripples.filter((wave) => wave.end > now);
-      drawRipples(arrows, ripples, now);
-      if (colorLayer) {
-        const gradients = ripples.map((wave) => colorWave(wave, now));
-        colorLayer.style.setProperty("--waves", gradients.join(","));
+      if (ripples.length) {
+        ripples = ripples.filter((wave) => wave.end > now);
+        drawRipples(arrows, ripples, now);
+        if (colorLayer) {
+          const gradients = ripples.map((wave) => colorWave(wave, now));
+          colorLayer.style.setProperty("--waves", gradients.join(","));
+        }
       }
-      if (ripples.length) frame = requestAnimationFrame(draw);
+      const painting = previousBounds && trail?.draw(now, previousBounds);
+      if (ripples.length || painting) frame = requestAnimationFrame(draw);
     }
 
     function scheduleDraw() {
@@ -220,6 +228,7 @@ export default function MultipleLookup({
     function track(event: PointerEvent) {
       if (!event.isPrimary) return;
       pointer.current = { x: event.clientX, y: event.clientY };
+      if (event.type === "pointermove") trail?.move(event);
       scheduleDraw();
     }
 
@@ -232,6 +241,7 @@ export default function MultipleLookup({
       const y = event.clientY - bounds.top;
       let colors = rippleColors;
       if (colors === "rainbow") {
+        trail?.begin(event, hue.current);
         const color = (offset: number) =>
           `hsl(${hue.current + offset} 100% 65%)`;
         colors = [color(0), color(45), color(90)];
@@ -244,10 +254,15 @@ export default function MultipleLookup({
 
     const observer = new ResizeObserver(scheduleDraw);
     observer.observe(grid);
-    reducedMotion.addEventListener("change", cancelRipples);
+    reducedMotion.addEventListener("change", cancelEffects);
     grid.addEventListener("pointerdown", startRipple);
     window.addEventListener("pointerdown", track);
     window.addEventListener("pointermove", track);
+    if (trail) {
+      window.addEventListener("pointerup", trail.end);
+      window.addEventListener("pointercancel", trail.end);
+      window.addEventListener("blur", trail.clear);
+    }
     window.addEventListener("resize", scheduleDraw);
     window.addEventListener("scroll", scheduleDraw, true);
     scheduleDraw();
@@ -255,10 +270,15 @@ export default function MultipleLookup({
     return () => {
       observer.disconnect();
       grid.removeEventListener("pointerdown", startRipple);
-      reducedMotion.removeEventListener("change", cancelRipples);
-      cancelRipples();
+      reducedMotion.removeEventListener("change", cancelEffects);
+      cancelEffects();
       window.removeEventListener("pointerdown", track);
       window.removeEventListener("pointermove", track);
+      if (trail) {
+        window.removeEventListener("pointerup", trail.end);
+        window.removeEventListener("pointercancel", trail.end);
+        window.removeEventListener("blur", trail.clear);
+      }
       window.removeEventListener("resize", scheduleDraw);
       window.removeEventListener("scroll", scheduleDraw, true);
       if (frame !== null) cancelAnimationFrame(frame);
@@ -356,6 +376,14 @@ export default function MultipleLookup({
           ))}
           {rippleColors && (
             <div ref={colorRef} aria-hidden="true" className="ripple-color" />
+          )}
+          {rippleColors === "rainbow" && (
+            <canvas
+              ref={trailRef}
+              hidden
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 h-full w-full mix-blend-hard-light"
+            />
           )}
         </div>
       </section>

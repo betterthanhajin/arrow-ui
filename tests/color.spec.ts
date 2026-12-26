@@ -19,6 +19,8 @@ async function colors(page: Page) {
     let distant = 0;
     let total = 0;
     let redMinusGreen = 0;
+    const columns = new Set<number>();
+    const channels = new Set<string>();
     for (let i = 0; i < pixels.length; i += 4) {
       const r = pixels[i],
         g = pixels[i + 1],
@@ -28,11 +30,24 @@ async function colors(page: Page) {
       redMinusGreen += r - g;
       const x = (i / 4) % canvas.width;
       const y = Math.floor(i / 4 / canvas.width);
+      if (Math.abs(y - 364) < 12) {
+        columns.add(x);
+        if (r > g && r > b) channels.add("red");
+        if (g > r && g > b) channels.add("green");
+        if (b > r && b > g) channels.add("blue");
+      }
       const distance = Math.hypot(x - 200, y - 364);
       if (distance < 100) nearby++;
       if (distance > 175) distant++;
     }
-    return { nearby, distant, total, redMinusGreen };
+    return {
+      nearby,
+      distant,
+      total,
+      redMinusGreen,
+      coloredColumns: columns.size,
+      dominantChannels: channels.size,
+    };
   }, png.toString("base64"));
 }
 
@@ -85,4 +100,92 @@ test("reduced motion keeps the grid monochrome on tap", async ({ page }) => {
   await page.touchscreen.tap(200, 436);
   await page.clock.runFor(160);
   expect((await colors(page)).total).toBe(0);
+});
+
+test("a fast drag leaves a continuous rainbow that fades after release", async ({
+  page,
+}) => {
+  await openGrid(page);
+  await page.mouse.move(50, 436);
+  await page.mouse.down();
+  // Hold still until the initial ripple has fully disappeared.
+  await page.clock.runFor(1800);
+  expect((await colors(page)).total).toBe(0);
+  await page.mouse.move(350, 436);
+  await page.mouse.up();
+  await page.clock.runFor(48);
+  const trail = await colors(page);
+  expect(trail.coloredColumns).toBeGreaterThanOrEqual(300);
+  expect(trail.dominantChannels).toBe(3);
+  await page.clock.runFor(600);
+  await page.mouse.move(50, 436);
+  await page.clock.runFor(48);
+  expect((await colors(page)).total).toBe(0);
+});
+
+test("only the active finger paints and cancellation ends the stroke", async ({
+  page,
+}) => {
+  await openGrid(page);
+  const arrow = page.locator("section img").first();
+  const touch = (type: string, x: number, id = 1) =>
+    arrow.dispatchEvent(type, {
+      pointerType: "touch",
+      pointerId: id,
+      isPrimary: id === 1,
+      buttons: type === "pointercancel" ? 0 : 1,
+      clientX: x,
+      clientY: 436,
+    });
+  await touch("pointerdown", 50);
+  await page.clock.runFor(1800);
+  await touch("pointermove", 350, 2);
+  await page.clock.runFor(48);
+  expect((await colors(page)).total).toBe(0);
+  await touch("pointermove", 350);
+  await page.clock.runFor(48);
+  expect((await colors(page)).coloredColumns).toBeGreaterThanOrEqual(300);
+  await touch("pointercancel", 350);
+  await page.clock.runFor(600);
+  await touch("pointermove", 50);
+  await page.clock.runFor(48);
+  expect((await colors(page)).total).toBe(0);
+});
+
+test("reduced motion suppresses a drag trail", async ({ page }) => {
+  await openGrid(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.mouse.move(50, 436);
+  await page.mouse.down();
+  await page.mouse.move(350, 436);
+  await page.clock.runFor(48);
+  expect((await colors(page)).total).toBe(0);
+  await page.mouse.up();
+});
+
+test("a drag from the picker cannot paint the grid", async ({ page }) => {
+  await openGrid(page);
+  await page.mouse.move(50, 36);
+  await page.mouse.down();
+  await page.mouse.move(50, 436);
+  await page.mouse.move(350, 436);
+  await page.mouse.up();
+  await page.clock.runFor(48);
+  expect((await colors(page)).total).toBe(0);
+});
+
+test("a trail stays under the pointer when the grid has moved", async ({
+  page,
+}) => {
+  await openGrid(page);
+  await page.locator("section").evaluate((section) => {
+    section.style.transform = "translateY(100px)";
+  });
+  await page.mouse.move(50, 436);
+  await page.mouse.down();
+  await page.clock.runFor(1800);
+  await page.mouse.move(350, 436);
+  await page.mouse.up();
+  await page.clock.runFor(48);
+  expect((await colors(page)).coloredColumns).toBeGreaterThanOrEqual(300);
 });
