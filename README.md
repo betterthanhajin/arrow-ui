@@ -2,6 +2,8 @@
 
 마우스를 움직이거나 화면을 터치하면 화살표가 그 지점을 향합니다. 가까운 화살표는 선명하고 멀어질수록 흐려집니다.
 
+[React 프로젝트에서 사용하기](#react-프로젝트에서-사용하기)에서 한 파일로 메뉴를 넣는 방법을 확인하세요.
+
 데모는 화살표 20열로 시작합니다. 휴대폰을 돌리거나 브라우저 주소창이 접히면 선택한 열 수를 유지하면서 남은 높이에 맞춰 행 수를 조절합니다.
 
 ## 실행
@@ -53,29 +55,43 @@ npm run dev
 
 이미지를 바꾸면 **Custom** 옆에 **Reset** 버튼이 나타납니다. 누르면 새로 고침 없이 기본 화살표로 돌아갑니다. `initialImage`를 지정했다면 그 이미지로 돌아갑니다. 같은 파일을 다시 선택할 수도 있습니다.
 
-## 컴포넌트 사용법
+## React 프로젝트에서 사용하기
+
+React와 TypeScript를 쓰는 프로젝트라면 [ArrowMenu.tsx](components/ArrowMenu.tsx) 한 파일만 복사하세요. 기본 화살표와 CSS가 들어 있어 Next.js나 Tailwind CSS를 설치할 필요가 없습니다. React 18과 Vite에서 확인했습니다.
 
 ```tsx
-import MultipleLookup from "../components/MultipleLookup";
+import ArrowMenu from "./ArrowMenu";
 
-const menuItems = [
+const items = [
   { label: "Projects", href: "/projects" },
   { label: "About", href: "/about" },
 ];
 
-export default function Home() {
-  return (
-    <main className="flex h-full w-full flex-col bg-black supports-[height:100dvh]:h-dvh">
-      <MultipleLookup
-        rowNumber="auto"
-        colNumber={20}
-        rippleColors="rainbow"
-        menuItems={menuItems}
-      />
-    </main>
-  );
+export default function Example() {
+  return <ArrowMenu items={items} style={{ height: 400 }} />;
 }
 ```
+
+데모에서 고른 설정으로 시작하려면 다음 순서로 두 파일을 저장하세요.
+
+1. **Grid**에서 크기, 밀도, 팔레트를 고르고 **코드 보기**를 누르세요.
+2. **컴포넌트**에서 **파일 저장**을 누르면 `ArrowMenu.tsx`를 받을 수 있습니다. **사용 예시**에서도 같은 방법으로 `Example.tsx`를 받아 같은 폴더에 두세요. 각 탭에서 **코드 복사**를 눌러 편집기에 붙여 넣어도 됩니다.
+3. `Example.tsx`의 `label`과 `href`를 사이트에 맞게 바꾸고 페이지에서 `<Example />`을 렌더링하세요. 예시에는 업로드한 이미지가 포함되지 않습니다. 다른 이미지를 쓰려면 `image`에 해당 사이트의 이미지 경로를 지정하세요.
+
+| 속성 | 기본값 | 용도 |
+| --- | --- | --- |
+| `items` | 없음 | 이름과 주소를 담은 `{ label, href }` 배열입니다. 생략하면 화살표만 보입니다. |
+| `label` | `"Arrow Menu"` | 화면 읽기 프로그램이 읽을 메뉴 이름입니다. 한 페이지에 메뉴가 여러 개라면 서로 다른 이름을 지정하세요. |
+| `newTab` | `false` | `true`이면 새 탭에서 링크가 열립니다. |
+| `columns`, `rows` | `20`, `"auto"` | 열 수와 행 수입니다. `"auto"`는 영역 높이에 맞춰 행 수를 조절합니다. |
+| `image`, `imageScale` | 기본 화살표, `1` | 이미지 경로와 배율입니다. `1.2`는 한 칸의 120%입니다. |
+| `rippleColors` | `"rainbow"` | CSS 색상 세 개를 배열로 넘기면 그 순서로 색이 번집니다. `null`이면 색과 잔상 없이 물결만 표시합니다. |
+| `trackWindow` | `false` | 기본으로 각 메뉴 영역 안에서만 포인터를 따라갑니다. 페이지 전체에서 추적하려면 `true`로 설정하세요. |
+| `className`, `style` | 너비 100%, 높이 400px | 컴포넌트 바깥쪽 `section`에 적용합니다. |
+
+## 데모의 이미지 선택기
+
+[MultipleLookup](components/MultipleLookup.tsx)은 이미지 선택기와 `ArrowMenu`를 함께 표시합니다. 데모에서는 링크를 새 탭에서 열고 화면 전체에서 포인터를 추적합니다.
 
 | 속성 | 타입 | 용도 |
 | --- | --- | --- |
@@ -87,13 +103,11 @@ export default function Home() {
 | `initialImage` | `string` | 처음 표시할 이미지 경로입니다. 생략하면 `/arrow-ui.svg`를 사용합니다. |
 | `rippleColors` | `[string, string, string]` 또는 `"rainbow"` | 물결과 드래그 잔상에 쓸 CSS 색상 세 개 또는 무지개 모드를 지정합니다. 생략하면 색상과 잔상 없이 물결만 표시합니다. |
 
-자동으로 행 수를 조절하려면 위 예시처럼 부모 요소에 높이를 지정하고 `flex flex-col`을 적용하세요. 이미지 비율이 달라도 각 칸의 크기는 그대로 유지합니다.
-
-다른 Next.js 프로젝트에서 사용하려면 [컴포넌트](components/MultipleLookup.tsx), [메뉴](components/ArrowMenu.tsx), [잔상을 그리는 모듈](components/dragTrail.ts), [기본 화살표](public/arrow-ui.svg)를 복사하세요. 레이아웃은 Tailwind CSS를 사용합니다. [globals.css](app/globals.css)에서 파일 선택 영역의 `.filebox`, 메뉴의 `.arrow-menu`, 색상 효과의 `.ripple-color` 스타일도 함께 복사하세요.
+행 수를 자동으로 조절하려면 [데모 페이지](app/page.tsx)처럼 부모 요소에 높이를 지정하고 `flex flex-col`을 적용하세요.
 
 ## 동작 원리
 
-- 처음에는 화면 중앙을 향합니다. 이후에는 마우스, 펜 또는 첫 번째 손가락의 마지막 위치를 따라갑니다.
+- 처음에 화살표는 컴포넌트 영역의 중앙을 향합니다. 데모에서는 화면 중앙을 향합니다. 이후에는 마우스, 펜 또는 첫 번째 손가락의 마지막 위치를 따라갑니다.
 - 화살표의 방향은 `requestAnimationFrame`에서 마지막 좌표를 기준으로 계산합니다. 움직일 때마다 React가 그리드 전체를 다시 렌더링하지 않습니다.
 - 잔상은 별도 캔버스에 그립니다. 이동 거리에 따라 색이 바뀌며, 빠르게 움직여도 선이 이어지도록 입력 좌표 사이를 채웁니다. 최근 0.5초 동안의 점을 최대 256개까지 보관합니다.
 - 그리드를 누르면 각 칸까지의 거리에 따라 물결이 도착할 시각을 계산합니다. 한 칸에서 물결이 지나가는 시간은 280ms입니다. 연속으로 누르면 최근 물결 3개까지 함께 표시합니다.
@@ -109,7 +123,7 @@ npm test
 npm test -- --browser=webkit
 ```
 
-Playwright가 테스트용 서버를 자동으로 실행합니다. 설치된 Google Chrome을 쓰려면 `PLAYWRIGHT_CHANNEL=chrome npm test`를 실행하세요. 메뉴 주변의 화살표 방향과 키보드 조작, 포인터 추적, 물결과 드래그 잔상, 팔레트 선택과 링크, 동작 줄이기, 화면 회전, 크기와 밀도 조절, 이미지 교체와 오류 복구를 검사합니다.
+Playwright가 테스트용 서버를 자동으로 실행합니다. 설치된 Google Chrome을 쓰려면 `PLAYWRIGHT_CHANNEL=chrome npm test`를 실행하세요. 코드 복사와 파일 저장, 소스 로딩 실패 시 재시도, 메뉴 주변의 화살표 방향과 키보드 조작, 포인터 추적, 물결과 드래그 잔상, 팔레트 선택과 링크, 동작 줄이기, 화면 회전, 크기와 밀도 조절, 이미지 교체와 오류 복구를 검사합니다.
 
 ## 기여
 

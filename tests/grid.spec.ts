@@ -26,6 +26,9 @@ test("all four palette choices stay in view on a small phone in either orientati
     await page.setViewportSize({ width, height });
     await expect(options.first()).toBeInViewport({ ratio: 1 });
     await expect(options.last()).toBeInViewport({ ratio: 1 });
+    await expect(
+      page.getByRole("button", { name: "코드 보기" }),
+    ).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole("radio", { name: "노을" })).toBeChecked();
   }
 });

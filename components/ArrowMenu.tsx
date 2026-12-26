@@ -1,26 +1,320 @@
-import { forwardRef } from "react";
+"use client";
+
+import {
+  forwardRef,
+  memo,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 
 export type ArrowMenuItem = { label: string; href: string };
-type Point = { x: number; y: number };
+export type RippleColors = Palette | "rainbow";
+
+export interface ArrowMenuProps {
+  items?: readonly ArrowMenuItem[];
+  label?: string;
+  newTab?: boolean;
+  columns?: number;
+  rows?: number | "auto";
+  image?: string;
+  imageScale?: number;
+  rippleColors?: RippleColors | null;
+  /** Track the entire window when using the menu as a full-page background. */
+  trackWindow?: boolean;
+  className?: string;
+  style?: CSSProperties;
+}
+
+const DEFAULT_ARROW =
+  "data:image/svg+xml," +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  );
+
+export function ArrowMenu({
+  items: menuItems,
+  label = "Arrow Menu",
+  newTab = false,
+  columns = 20,
+  rows: rowNumber = "auto",
+  image = DEFAULT_ARROW,
+  imageScale = 1,
+  rippleColors = "rainbow",
+  trackWindow = false,
+  className,
+  style,
+}: ArrowMenuProps) {
+  const colNumber = Math.max(1, Math.floor(columns));
+  const [area, setArea] = useState({ width: 0, height: 0 });
+  const auto = rowNumber === "auto";
+  // Reuse the last measurement when the density changes.
+  const cellSize = Math.max(12, area.width / colNumber);
+  const autoRows = area.width
+    ? Math.max(1, Math.round(area.height / cellSize))
+    : 0;
+  const rows = auto ? autoRows : Math.max(1, Math.floor(rowNumber));
+  const gridRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLElement>(null);
+  const colorRef = useRef<HTMLDivElement>(null);
+  const trailRef = useRef<HTMLCanvasElement>(null);
+  const hue = useRef(0);
+  const pointer = useRef<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!grid) return;
+    const surface = grid.parentElement!;
+    const pointerTarget = trackWindow ? window : surface;
+    const menu = menuRef.current;
+    const colorLayer = colorRef.current;
+    const trail =
+      trailRef.current && rippleColors
+        ? createDragTrail(trailRef.current, TRAIL_MS, rippleColors)
+        : undefined;
+
+    const arrows = Array.from(grid.querySelectorAll("img"), (img) => ({
+      img,
+      x: 0,
+      y: 0,
+      angle: 0,
+      opacity: 0,
+      pulsing: false,
+    }));
+    const reducedMotion = window.matchMedia(REDUCED_MOTION);
+    let ripples: Ripple[] = [];
+    let trackingChanged = true;
+    let frame: number | null = null;
+    let previousBounds: DOMRect | undefined;
+
+    function cancelEffects() {
+      trail?.clear();
+      if (!ripples.length) return;
+      ripples = [];
+      colorLayer?.style.removeProperty("--waves");
+      arrows.forEach(resetPulse);
+    }
+
+    const updateTracking = () => {
+      // The grid can move when nearby content loads, even if its size is unchanged.
+      const bounds = grid.getBoundingClientRect();
+      if (
+        bounds.width !== previousBounds?.width ||
+        bounds.height !== previousBounds.height
+      ) {
+        if (previousBounds) cancelEffects();
+        if (
+          auto &&
+          (area.width !== bounds.width || area.height !== bounds.height)
+        ) {
+          setArea({ width: bounds.width, height: bounds.height });
+          return;
+        }
+        // Cache centers relative to the grid, using the unrotated cell wrappers.
+        for (const arrow of arrows) {
+          const box = arrow.img.parentElement!.getBoundingClientRect();
+          arrow.x = box.left - bounds.left + box.width / 2;
+          arrow.y = box.top - bounds.top + box.height / 2;
+        }
+      }
+      previousBounds = bounds;
+
+      const x = pointer.current
+        ? pointer.current.x - bounds.left
+        : trackWindow
+          ? window.innerWidth / 2 - bounds.left
+          : bounds.width / 2;
+      const y = pointer.current
+        ? pointer.current.y - bounds.top
+        : trackWindow
+          ? window.innerHeight / 2 - bounds.top
+          : bounds.height / 2;
+      const target = menu && menuTarget(menu, pointer.current);
+      const tx = target ? target.center.x - bounds.left : x;
+      const ty = target ? target.center.y - bounds.top : y;
+      for (const arrow of arrows) {
+        // Fully aim nearby arrows at the link. Blend back to pointer tracking
+        // across the outer ring so there is no hard edge in the field.
+        const reach = target
+          ? Math.max(
+              0,
+              Math.min(1, (200 - Math.hypot(tx - arrow.x, ty - arrow.y)) / 80),
+            )
+          : 0;
+        const weight = reach * (target?.strength ?? 0);
+        const dx = x + (tx - x) * weight - arrow.x;
+        const dy = y + (ty - y) * weight - arrow.y;
+        const distance = Math.hypot(dx, dy);
+        if (distance > 0) {
+          const angle = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
+          // Use the closest equivalent angle so crossing north takes the short arc.
+          arrow.angle = angle + 360 * Math.round((arrow.angle - angle) / 360);
+        }
+        arrow.img.style.transform = `rotate(${arrow.angle}deg) scale(var(--arrow-scale))`;
+        arrow.opacity = Math.max(0, 1 - distance / FADE_DISTANCE);
+        arrow.img.style.opacity = String(arrow.opacity);
+      }
+    };
+
+    function draw(now: number) {
+      frame = null;
+      if (trackingChanged) {
+        trackingChanged = false;
+        updateTracking();
+      }
+      if (ripples.length) {
+        ripples = ripples.filter((wave) => wave.end > now);
+        drawRipples(arrows, ripples, now);
+        if (colorLayer) {
+          const gradients = ripples.map((wave) => colorWave(wave, now));
+          colorLayer.style.setProperty("--waves", gradients.join(","));
+        }
+      }
+      const painting = previousBounds && trail?.draw(now, previousBounds);
+      if (ripples.length || painting) frame = requestAnimationFrame(draw);
+    }
+
+    function scheduleDraw() {
+      trackingChanged = true;
+      if (frame === null) frame = requestAnimationFrame(draw);
+    }
+
+    function track(event: Event) {
+      if (!(event instanceof PointerEvent) || !event.isPrimary) return;
+      pointer.current = { x: event.clientX, y: event.clientY };
+      if (event.type === "pointermove") trail?.move(event);
+      scheduleDraw();
+    }
+
+    function focusMenu(event: FocusEvent) {
+      if (
+        event.target instanceof Element &&
+        event.target.matches(":focus-visible")
+      ) {
+        // The next pointer move takes over without stealing keyboard focus.
+        pointer.current = null;
+        scheduleDraw();
+      }
+    }
+
+    const startRipple = (event: PointerEvent) => {
+      if (!event.isPrimary || event.button !== 0) return;
+      // WebKit can update an existing MediaQueryList after the next pointer event.
+      if (window.matchMedia(REDUCED_MOTION).matches) return;
+      const bounds = grid.getBoundingClientRect();
+      const x = event.clientX - bounds.left;
+      const y = event.clientY - bounds.top;
+      let colors = rippleColors ?? undefined;
+      trail?.begin(event, colors === "rainbow" ? hue.current : 0);
+      if (colors === "rainbow") {
+        const color = (offset: number) =>
+          `hsl(${hue.current + offset} 100% 65%)`;
+        colors = [color(0), color(45), color(90)];
+        hue.current = (hue.current + 60) % 360;
+      }
+      if (ripples.length >= MAX_RIPPLES) ripples.shift();
+      ripples.push(createRipple(arrows, x, y, bounds, colNumber, colors));
+      scheduleDraw();
+    };
+
+    const observer = new ResizeObserver(scheduleDraw);
+    observer.observe(grid);
+    if (menu) {
+      observer.observe(menu);
+      menu.addEventListener("focusin", focusMenu);
+      menu.addEventListener("focusout", scheduleDraw);
+    }
+    reducedMotion.addEventListener("change", cancelEffects);
+    grid.addEventListener("pointerdown", startRipple);
+    pointerTarget.addEventListener("pointerdown", track);
+    pointerTarget.addEventListener("pointermove", track);
+    if (trail) {
+      window.addEventListener("pointerup", trail.end);
+      window.addEventListener("pointercancel", trail.end);
+      window.addEventListener("blur", trail.clear);
+    }
+    window.addEventListener("resize", scheduleDraw);
+    window.addEventListener("scroll", scheduleDraw, true);
+    scheduleDraw();
+
+    return () => {
+      observer.disconnect();
+      menu?.removeEventListener("focusin", focusMenu);
+      menu?.removeEventListener("focusout", scheduleDraw);
+      grid.removeEventListener("pointerdown", startRipple);
+      reducedMotion.removeEventListener("change", cancelEffects);
+      cancelEffects();
+      pointerTarget.removeEventListener("pointerdown", track);
+      pointerTarget.removeEventListener("pointermove", track);
+      if (trail) {
+        window.removeEventListener("pointerup", trail.end);
+        window.removeEventListener("pointercancel", trail.end);
+        window.removeEventListener("blur", trail.clear);
+      }
+      window.removeEventListener("resize", scheduleDraw);
+      window.removeEventListener("scroll", scheduleDraw, true);
+      if (frame !== null) cancelAnimationFrame(frame);
+    };
+  }, [auto, area, colNumber, rows, rippleColors, menuItems, trackWindow]);
+
+  return (
+    <section data-arrow-menu="" className={className} style={style}>
+      {/* Preserve the literal CSS in server HTML. Never interpolate props here. */}
+      <style dangerouslySetInnerHTML={{ __html: styles }} />
+      <div
+        ref={gridRef}
+        className="arrow-field"
+        style={
+          {
+            gridTemplateColumns: `repeat(${colNumber}, minmax(0, 1fr))`,
+            "--arrow-scale": imageScale,
+          } as CSSProperties
+        }
+      >
+        <Cells count={rows * colNumber} src={image} />
+        {rippleColors && (
+          <>
+            <div ref={colorRef} aria-hidden="true" className="ripple-color" />
+            <canvas
+              ref={trailRef}
+              hidden
+              aria-hidden="true"
+              className="arrow-trail"
+            />
+          </>
+        )}
+      </div>
+      {!!menuItems?.length && (
+        <Links ref={menuRef} label={label} newTab={newTab} items={menuItems} />
+      )}
+    </section>
+  );
+}
+
+export default ArrowMenu;
+
 const REACH = 88;
 const FULL_STRENGTH = 40;
 
-export const ArrowMenu = forwardRef<
+const Links = forwardRef<
   HTMLElement,
-  { items: readonly ArrowMenuItem[] }
->(function ArrowMenu({ items }, ref) {
+  { items: readonly ArrowMenuItem[]; newTab: boolean; label: string }
+>(function Links({ items, newTab, label }, ref) {
   return (
-    <nav ref={ref} aria-label="Arrow Menu" className="arrow-menu">
+    <nav ref={ref} aria-label={label} className="arrow-menu">
       {items.map(({ label, href }) => (
         <a
           key={href}
           href={href}
           tabIndex={0}
-          target="_blank"
-          rel="noopener noreferrer"
+          target={newTab ? "_blank" : "_self"}
+          rel={newTab ? "noopener noreferrer" : undefined}
         >
           {label}
-          <span className="sr-only"> (opens in a new tab)</span>
+          {newTab && (
+            <span className="arrow-menu-hint"> (opens in a new tab)</span>
+          )}
           <svg
             width="20"
             height="20"
@@ -40,7 +334,7 @@ export const ArrowMenu = forwardRef<
 
 // Measure only the links, once per tracking frame. Measuring from their edges
 // gives the same reach to a short label and a long one.
-export function menuTarget(menu: HTMLElement, pointer: Point | null) {
+function menuTarget(menu: HTMLElement, pointer: Point | null) {
   const links = menu.querySelectorAll("a");
   const focused = pointer ? null : menu.querySelector("a:focus-visible");
   let nearest: HTMLAnchorElement | undefined;
@@ -69,3 +363,372 @@ export function menuTarget(menu: HTMLElement, pointer: Point | null) {
     strength: Math.min(1, (REACH - distance) / (REACH - FULL_STRENGTH)),
   };
 }
+
+const FADE_DISTANCE = 800;
+const PULSE_MS = 280;
+const TRAIL_MS = 500;
+const MAX_RIPPLES = 3;
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+
+interface Arrow {
+  img: HTMLImageElement;
+  x: number;
+  y: number;
+  angle: number;
+  opacity: number;
+  pulsing: boolean;
+}
+
+// Each cell gets one outward push and a smaller rebound. Rotation stays independent.
+function createRipple(
+  arrows: Arrow[],
+  x: number,
+  y: number,
+  bounds: DOMRect,
+  columns: number,
+  colors?: Palette,
+) {
+  const start = performance.now();
+  const speed = Math.max(0.7, Math.hypot(bounds.width, bounds.height) / 1150);
+  const push = Math.min(18, (bounds.width / columns) * 0.42);
+  let end = start;
+  const cells = arrows.map((arrow) => {
+    const dx = arrow.x - x;
+    const dy = arrow.y - y;
+    const distance = Math.hypot(dx, dy);
+    const arrival = start + distance / speed;
+    end = Math.max(end, arrival + (colors ? TRAIL_MS : PULSE_MS));
+    const offset = push / Math.max(distance, 1);
+    return { arrival, dx: dx * offset, dy: dy * offset };
+  });
+  return { end, cells, start, speed, x, y, colors };
+}
+
+type Ripple = ReturnType<typeof createRipple>;
+
+function colorWave(wave: Ripple, now: number) {
+  if (!wave.colors) return "none";
+  const [crest, middle, tail] = wave.colors;
+  // Reuse the propagation speed so the tint reaches each cell with the pulse.
+  const radius = (age: number) => (now - wave.start - age) * wave.speed;
+  return `radial-gradient(circle at ${wave.x}px ${wave.y}px,
+    transparent ${radius(TRAIL_MS)}px,
+    ${tail} ${radius(260)}px,
+    ${middle} ${radius(140)}px,
+    ${crest} ${radius(56)}px,
+    transparent ${radius(0)}px)`;
+}
+
+function resetPulse(arrow: Arrow) {
+  if (!arrow.pulsing) return;
+  const style = arrow.img.style;
+  style.translate = "";
+  style.scale = "";
+  style.opacity = String(arrow.opacity);
+  arrow.pulsing = false;
+}
+
+function drawRipples(arrows: Arrow[], ripples: Ripple[], now: number) {
+  for (let i = 0; i < arrows.length; i++) {
+    const arrow = arrows[i];
+    let strength = 0;
+    let x = 0;
+    let y = 0;
+    for (const ripple of ripples) {
+      const cell = ripple.cells[i];
+      const t = (now - cell.arrival) / PULSE_MS;
+      if (t <= 0 || t >= 1) continue;
+      const pulse = Math.sin(t * Math.PI * 2) * (1 - t);
+      strength += pulse;
+      x += pulse * cell.dx;
+      y += pulse * cell.dy;
+    }
+
+    if (strength === 0) {
+      resetPulse(arrow);
+      continue;
+    }
+    const style = arrow.img.style;
+    arrow.pulsing = true;
+    const limit = Math.max(1, Math.abs(strength));
+    const intensity = strength / limit;
+    style.translate = `${x / limit}px ${y / limit}px`;
+    style.scale = String(1 + intensity * 0.5);
+    style.opacity = String(
+      Math.min(1, Math.max(0, arrow.opacity + intensity * 0.65)),
+    );
+  }
+}
+
+// Changing the scale only updates a CSS variable on the grid.
+const Cells = memo(function Cells({
+  count,
+  src,
+}: {
+  count: number;
+  src: string;
+}) {
+  return Array.from({ length: count }, (_, index) => (
+    <div key={index} className="arrow-cell">
+      <img
+        src={src}
+        alt=""
+        width={100}
+        height={100}
+        draggable={false}
+        loading="eager"
+      />
+    </div>
+  ));
+});
+
+const SPACING = 6;
+const MAX_POINTS = 256;
+const RADIUS = 44;
+const CYCLE = 360;
+const HALF_CYCLE = CYCLE / 2;
+
+export type Palette = readonly [string, string, string];
+type Point = { x: number; y: number };
+type Ink = { center: string; edge: string };
+
+// Sample the CSS gradient once, reusing the hidden canvas before the first stroke.
+function samplePalette(ctx: CanvasRenderingContext2D, colors: Palette) {
+  const width = HALF_CYCLE + 1;
+  ctx.canvas.width = width;
+  ctx.canvas.height = 1;
+  const gradient = ctx.createLinearGradient(0.5, 0, HALF_CYCLE + 0.5, 0);
+  colors.forEach((color, i) => {
+    ctx.fillStyle = color;
+    gradient.addColorStop(i / 2, ctx.fillStyle);
+  });
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, width, 1);
+  const { data } = ctx.getImageData(0, 0, width, 1);
+  return Array.from({ length: width }, (_, i) => {
+    // Tone down the light on black so the arrows stay visible through the trail.
+    const channel = (offset: number) => Math.round(data[4 * i + offset] * 0.65);
+    const rgb = `${channel(0)} ${channel(1)} ${channel(2)}`;
+    return {
+      center: `rgb(${rgb} / ${data[4 * i + 3] / 255})`,
+      edge: `rgb(${rgb} / 0)`,
+    };
+  });
+}
+
+function createDragTrail(
+  canvas: HTMLCanvasElement,
+  lifetime: number,
+  colors: Palette | "rainbow",
+) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  let palette: Ink[] | undefined;
+  let pen: (Point & { id: number; phase: number }) | undefined;
+  let points: (Point & { time: number; ink: Ink })[] = [];
+
+  function begin(event: PointerEvent, phase: number) {
+    pen = { id: event.pointerId, x: event.clientX, y: event.clientY, phase };
+  }
+
+  function end(event: PointerEvent) {
+    if (event.pointerId === pen?.id) pen = undefined;
+  }
+
+  function clear() {
+    pen = undefined;
+    points = [];
+    canvas.hidden = true;
+  }
+
+  const move = (event: PointerEvent) => {
+    if (!pen || event.pointerId !== pen.id) return;
+    if (!(event.buttons & 1)) return end(event);
+    const dx = event.clientX - pen.x;
+    const dy = event.clientY - pen.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance < 3) return;
+
+    // Traverse the palette forward and back to avoid a seam on long strokes.
+    if (colors !== "rainbow") palette ??= samplePalette(ctx, colors);
+    const time = performance.now();
+    const steps = Math.min(MAX_POINTS, Math.ceil(distance / SPACING));
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const phase = (pen.phase + distance * t) % CYCLE;
+      points.push({
+        x: pen.x + dx * t,
+        y: pen.y + dy * t,
+        ink: palette
+          ? palette[Math.round(Math.min(phase, CYCLE - phase))]
+          : {
+              center: `hsl(${phase} 60% 37%)`,
+              edge: `hsl(${phase} 60% 37% / 0)`,
+            },
+        time,
+      });
+    }
+    if (points.length > MAX_POINTS)
+      points.splice(0, points.length - MAX_POINTS);
+    pen.x += dx;
+    pen.y += dy;
+    pen.phase = (pen.phase + distance) % CYCLE;
+  };
+
+  const draw = (now: number, bounds: DOMRect) => {
+    if (!points.length) return false;
+    points = points.filter((point) => now - point.time < lifetime);
+    canvas.hidden = !points.length;
+    if (canvas.hidden) return false;
+
+    // This soft color layer needs only one pixel per 4x4 CSS pixels.
+    const width = Math.ceil(bounds.width / 4);
+    const height = Math.ceil(bounds.height / 4);
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    // Map all input samples together using the current frame's grid position.
+    ctx.setTransform(width / bounds.width, 0, 0, height / bounds.height, 0, 0);
+    ctx.clearRect(0, 0, bounds.width, bounds.height);
+    ctx.translate(-bounds.left, -bounds.top);
+    for (const { x, y, ink, time } of points) {
+      const fade = 1 - Math.max(0, now - time) / lifetime;
+      const brush = ctx.createRadialGradient(x, y, 0, x, y, RADIUS);
+      brush.addColorStop(0, ink.center);
+      brush.addColorStop(1, ink.edge);
+      ctx.globalAlpha = 0.72 * fade * fade;
+      ctx.fillStyle = brush;
+      ctx.fillRect(x - RADIUS, y - RADIUS, RADIUS * 2, RADIUS * 2);
+    }
+    return true;
+  };
+
+  return { begin, move, end, clear, draw };
+}
+
+const styles = `
+[data-arrow-menu] {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: 400px;
+  min-height: 0;
+  overflow: hidden;
+  background: #000;
+  line-height: 1.5;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: pinch-zoom;
+  container-type: inline-size;
+}
+[data-arrow-menu],
+[data-arrow-menu] * {
+  box-sizing: border-box;
+}
+[data-arrow-menu] .arrow-field {
+  display: grid;
+  height: 100%;
+  grid-auto-rows: minmax(0, 1fr);
+  position: relative;
+  width: 100%;
+}
+[data-arrow-menu] .arrow-cell {
+  display: flex;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
+}
+[data-arrow-menu] .arrow-cell img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 100%;
+  object-fit: contain;
+  opacity: 0;
+  transition: transform 0.1s ease-out;
+}
+[data-arrow-menu] .arrow-trail {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  mix-blend-mode: hard-light;
+}
+[data-arrow-menu] .arrow-menu-hint {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+[data-arrow-menu] .arrow-menu {
+  position: absolute;
+  inset-inline: 12px;
+  top: 73%;
+  transform: translateY(-50%);
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px clamp(16px, 10cqw, 128px);
+  pointer-events: none;
+}
+
+[data-arrow-menu] .arrow-menu a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: clamp(116px, 34cqw, 176px);
+  min-height: clamp(50px, 7cqw, 64px);
+  padding: 8px clamp(12px, 4cqw, 22px);
+  background: #000;
+  color: #fff;
+  border: 1px solid;
+  box-shadow: 0 0 0 4px #000;
+  font-weight: 600;
+  font-size: clamp(16px, 2cqw, 20px);
+  pointer-events: auto;
+  text-decoration: none;
+  -webkit-user-drag: none;
+}
+
+[data-arrow-menu] .arrow-menu a[data-near] {
+  color: #000;
+  background: #fff;
+  border-color: #fff;
+}
+
+[data-arrow-menu] .arrow-menu a:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 3px;
+}
+
+/* Tint the arrows and leave a softer wash of light between cells. */
+[data-arrow-menu] .ripple-color,
+[data-arrow-menu] .ripple-color::before,
+[data-arrow-menu] .ripple-color::after {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+[data-arrow-menu] .ripple-color::before,
+[data-arrow-menu] .ripple-color::after {
+  content: "";
+  background-image: var(--waves, none);
+  background-blend-mode: screen;
+}
+
+[data-arrow-menu] .ripple-color::before {
+  mix-blend-mode: multiply;
+}
+
+[data-arrow-menu] .ripple-color::after {
+  mix-blend-mode: screen;
+  opacity: 0.17;
+}
+`;

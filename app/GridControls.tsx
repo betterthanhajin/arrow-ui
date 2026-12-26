@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { palettes, swatch, type Palette } from "./palettes";
+import MenuCode from "./MenuCode";
 
 export const defaultGrid = { size: 100, columns: 20 };
 
@@ -31,7 +32,8 @@ export default function GridControls({
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     }
     function escape(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || root.current?.querySelector("dialog[open]"))
+        return;
       setOpen(false);
       toggle.current?.focus({ preventScroll: true });
     }
@@ -130,15 +132,18 @@ export default function GridControls({
             ))}
           </div>
         </fieldset>
-        <label className="col-span-full mt-2 flex min-h-11 cursor-pointer items-center justify-between border-t border-neutral-700 pt-1">
-          Arrow Menu
-          <input
-            type="checkbox"
-            className="h-5 w-5 cursor-pointer accent-white"
-            checked={showMenu}
-            onChange={(event) => onMenuChange(event.target.checked)}
-          />
-        </label>
+        <div className="col-span-full mt-2 flex items-center justify-between border-t border-neutral-700 pt-1">
+          <label className="flex min-h-11 cursor-pointer items-center gap-2">
+            <input
+              type="checkbox"
+              className="h-5 w-5 cursor-pointer accent-white"
+              checked={showMenu}
+              onChange={(event) => onMenuChange(event.target.checked)}
+            />
+            Arrow Menu
+          </label>
+          <MenuCode {...value} palette={palette} />
+        </div>
       </div>
     </div>
   );
