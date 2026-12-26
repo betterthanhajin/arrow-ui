@@ -1,6 +1,8 @@
 # Arrow UI
 
-마우스를 움직이거나 화면을 터치하면 화살표 400개가 그 지점을 향합니다. 가까운 화살표는 선명하고 멀어질수록 흐려집니다.
+마우스를 움직이거나 화면을 터치하면 화살표가 그 지점을 향합니다. 가까운 화살표는 선명하고 멀어질수록 흐려집니다.
+
+데모에서는 파일 선택 영역 아래부터 화면 끝까지 화살표가 20열로 늘어섭니다. 휴대폰을 돌리거나 브라우저 주소창이 접히면 남은 높이에 맞춰 행 수를 조절합니다.
 
 ## 실행
 
@@ -20,8 +22,8 @@ import MultipleLookup from "../components/MultipleLookup";
 
 export default function Home() {
   return (
-    <main className="flex flex-wrap justify-center h-full w-full bg-black">
-      <MultipleLookup rowNumber={20} colNumber={20} />
+    <main className="flex h-full w-full flex-col bg-black supports-[height:100dvh]:h-dvh">
+      <MultipleLookup rowNumber="auto" colNumber={20} />
     </main>
   );
 }
@@ -29,9 +31,11 @@ export default function Home() {
 
 | 속성 | 타입 | 용도 |
 | --- | --- | --- |
-| `rowNumber` | `number` | 행 수를 지정합니다. |
+| `rowNumber` | `number` 또는 `"auto"` | 숫자로 행 수를 고정하거나 `"auto"`로 남은 높이를 채웁니다. |
 | `colNumber` | `number` | 열 수를 지정합니다. |
 | `initialImage` | `string` | 처음 표시할 이미지 경로입니다. 생략하면 `/arrow-ui.svg`를 사용합니다. |
+
+자동으로 행 수를 조절하려면 위 예시처럼 부모 요소에 높이를 지정하고 `flex flex-col`을 적용하세요. 이미지 비율이 달라도 각 칸의 크기는 그대로 유지합니다.
 
 다른 Next.js 프로젝트에서 사용하려면 [컴포넌트](components/MultipleLookup.tsx)와 [기본 화살표](public/arrow-ui.svg)를 복사하세요. 레이아웃은 Tailwind CSS를 사용하며 파일 선택 영역의 스타일은 [globals.css](app/globals.css)의 `.filebox`에 있습니다.
 

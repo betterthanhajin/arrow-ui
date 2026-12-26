@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
 
 interface MultipleLookupProps {
   colNumber: number;
-  rowNumber: number;
+  rowNumber: number | "auto";
   initialImage?: string;
 }
 
@@ -20,6 +20,9 @@ export default function MultipleLookup({
   const [uploadedImage, setUploadedImage] = useState<string>();
   const [uploadFailed, setUploadFailed] = useState(false);
   const image = uploadedImage || initialImage;
+  const [autoRows, setAutoRows] = useState(0);
+  const auto = rowNumber === "auto";
+  const rows = auto ? autoRows : rowNumber;
   const gridRef = useRef<HTMLDivElement>(null);
   const pointer = useRef<{ x: number; y: number } | null>(null);
 
@@ -44,6 +47,15 @@ export default function MultipleLookup({
         bounds.width !== previousBounds?.width ||
         bounds.height !== previousBounds.height
       ) {
+        if (auto && bounds.width > 0 && colNumber > 0) {
+          // Keep cells close to square, even when the picker or browser bars resize.
+          const cellSize = Math.max(12, bounds.width / colNumber);
+          const nextRows = Math.max(1, Math.round(bounds.height / cellSize));
+          if (nextRows !== rows) {
+            setAutoRows(nextRows);
+            return;
+          }
+        }
         // Cache centers relative to the grid, using the unrotated cell wrappers.
         for (const arrow of arrows) {
           const box = arrow.img.parentElement!.getBoundingClientRect();
@@ -97,7 +109,7 @@ export default function MultipleLookup({
       window.removeEventListener("scroll", scheduleDraw, true);
       if (frame !== null) cancelAnimationFrame(frame);
     };
-  }, [colNumber, rowNumber]);
+  }, [auto, colNumber, rows]);
 
   useEffect(() => {
     return () => {
@@ -135,7 +147,7 @@ export default function MultipleLookup({
 
   return (
     <>
-      <div className="image-interaction w-full p-4 sm:p-12">
+      <div className="image-interaction w-full shrink-0 p-4 sm:p-12">
         <div className="filebox flex justify-center items-center">
           <input
             className="upload-name w-full sm:w-auto"
@@ -161,26 +173,31 @@ export default function MultipleLookup({
           />
         </div>
       </div>
-      <section className="w-full h-full touch-pinch-zoom">
-        <div ref={gridRef} className="inline-block min-w-full">
-          {Array.from({ length: rowNumber }, (_, row) => (
-            <div key={row} className="flex flex-nowrap">
-              {Array.from({ length: colNumber }, (_, col) => (
-                <div key={col}>
-                  <div className="w-full h-full">
-                    <Image
-                      className="object-cover opacity-0"
-                      src={image || "/arrow-ui.svg"}
-                      alt=""
-                      width={100}
-                      height={100}
-                      draggable={false}
-                      loading="eager"
-                      style={{ transition: "transform 0.1s ease-out" }}
-                    />
-                  </div>
-                </div>
-              ))}
+      <section
+        className={`w-full touch-pinch-zoom ${auto ? "min-h-0 flex-1 overflow-hidden" : "h-full"}`}
+      >
+        <div
+          ref={gridRef}
+          className={`grid w-full ${auto ? "h-full auto-rows-fr" : ""}`}
+          style={{
+            gridTemplateColumns: `repeat(${colNumber}, minmax(0, 1fr))`,
+          }}
+        >
+          {Array.from({ length: rows * colNumber }, (_, index) => (
+            <div
+              key={index}
+              className="flex min-h-0 items-center justify-center"
+            >
+              <Image
+                className="max-h-full w-full object-contain opacity-0"
+                src={image || "/arrow-ui.svg"}
+                alt=""
+                width={100}
+                height={100}
+                draggable={false}
+                loading="eager"
+                style={{ transition: "transform 0.1s ease-out" }}
+              />
             </div>
           ))}
         </div>

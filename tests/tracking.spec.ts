@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 function arrow(page: Page) {
-  return page.locator("section img").nth(210);
+  return page.locator("section img").nth(90);
 }
 
 async function center(page: Page) {
@@ -37,7 +37,7 @@ async function expectTarget(page: Page, x: number, y: number) {
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
-  await expect(page.locator("section img")).toHaveCount(400);
+  await expect(page.locator("section img")).toHaveCount(720);
   await expectTarget(page, 200, 400);
 });
 
@@ -92,15 +92,17 @@ test("responds to the first touch and ignores a second finger", async ({
 
 test("takes the short turn across north", async ({ page }) => {
   const { x, y } = await center(page);
+  // WebKit truncates fractional mouse coordinates from the automation driver.
+  const above = Math.round(y) - 100;
   const rotation = () =>
     arrow(page).evaluate((img) =>
       Number(img.style.transform.match(/rotate\(([-.\d]+)deg\)/)?.[1])
     );
-  await page.mouse.move(x - 5, y - 100);
-  await expectTarget(page, x - 5, y - 100);
+  await page.mouse.move(x - 5, above);
+  await expectTarget(page, x - 5, above);
   const left = await rotation();
-  await page.mouse.move(x + 5, y - 100);
-  await expectTarget(page, x + 5, y - 100);
+  await page.mouse.move(x + 5, above);
+  await expectTarget(page, x + 5, above);
   expect(Math.abs((await rotation()) - left)).toBeLessThan(6);
 });
 
@@ -108,14 +110,16 @@ test("refreshes the initial center and a stationary target on resize", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 800, height: 400 });
+  await expect(page.locator("section img")).toHaveCount(140);
   await expectTarget(page, 400, 200);
   await page.mouse.move(105, 190);
   await expectTarget(page, 105, 190);
   await page.setViewportSize({ width: 400, height: 800 });
+  await expect(page.locator("section img")).toHaveCount(720);
   await expectTarget(page, 105, 190);
 });
 
-test("keeps tracking when a wide image changes the row height", async ({
+test("keeps tracking when a wide image replaces the arrows", async ({
   page,
 }) => {
   await page.mouse.move(90, 240);
