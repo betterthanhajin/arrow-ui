@@ -37,8 +37,9 @@ html {
   color: #999999;
 }
 
-.filebox label,
-.filebox button {
+.filebox > label,
+.filebox > button,
+.grid-controls > button {
   display: inline-block;
   padding: 10px 20px;
   color: #fff;
@@ -49,13 +50,20 @@ html {
   margin-left: 10px;
 }
 
-.filebox:has(input[type="file"]:focus-visible) label {
+.filebox:has(input[type="file"]:focus-visible) > label {
   outline: auto;
 }
 
-@media (max-width: 375px) {
-  .filebox:has(button) :is(label, button) {
-    padding-inline: 10px;
+@media (max-width: 439px) {
+  .filebox > label,
+  .filebox > button,
+  .grid-controls > button {
+    padding-inline: clamp(6px, 10vw - 26px, 18px);
+    margin-left: 6px;
+  }
+
+  .filebox .upload-name {
+    padding-inline: 6px;
   }
 }
 
@@ -66,6 +74,37 @@ html {
   padding: 0;
   overflow: hidden;
   border: 0;
+}
+
+.grid-panel {
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  top: calc(100% + 8px);
+  width: min(300px, 100vw - 32px);
+  max-height: calc(100dvh - 112px);
+  overflow-y: auto;
+  padding: 8px 16px;
+  border: 1px solid #999;
+  background: #000;
+  color: #fff;
+}
+
+.grid-panel > div {
+  margin-bottom: 12px;
+}
+
+.grid-panel output {
+  float: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.grid-panel input {
+  display: block;
+  width: 100%;
+  height: 40px;
+  accent-color: #fff;
+  cursor: pointer;
 }
 
 /* Tint the arrows and leave a softer wash of light between cells. */

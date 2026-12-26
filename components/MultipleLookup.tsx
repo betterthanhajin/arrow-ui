@@ -1,7 +1,16 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
+import {
+  memo,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { createRainbowTrail } from "./rainbowTrail";
 
 type Palette = readonly [string, string, string];
@@ -11,6 +20,8 @@ interface MultipleLookupProps {
   colNumber: number;
   rowNumber: number | "auto";
   initialImage?: string;
+  imageScale?: number;
+  controls?: ReactNode;
   rippleColors?: RippleColors;
 }
 
@@ -36,7 +47,7 @@ function createRipple(
   y: number,
   bounds: DOMRect,
   columns: number,
-  colors?: Palette
+  colors?: Palette,
 ) {
   const start = performance.now();
   const speed = Math.max(0.7, Math.hypot(bounds.width, bounds.height) / 1150);
@@ -105,15 +116,41 @@ function drawRipples(arrows: Arrow[], ripples: Ripple[], now: number) {
     style.translate = `${x / limit}px ${y / limit}px`;
     style.scale = String(1 + intensity * 0.5);
     style.opacity = String(
-      Math.min(1, Math.max(0, arrow.opacity + intensity * 0.65))
+      Math.min(1, Math.max(0, arrow.opacity + intensity * 0.65)),
     );
   }
 }
+
+// Changing the scale only updates a CSS variable on the grid.
+const Cells = memo(function Cells({
+  count,
+  src,
+}: {
+  count: number;
+  src: string;
+}) {
+  return Array.from({ length: count }, (_, index) => (
+    <div key={index} className="flex min-h-0 items-center justify-center">
+      <Image
+        className="max-h-full w-full object-contain opacity-0"
+        src={src}
+        alt=""
+        width={100}
+        height={100}
+        draggable={false}
+        loading="eager"
+        style={{ transition: "transform 0.1s ease-out" }}
+      />
+    </div>
+  ));
+});
 
 export default function MultipleLookup({
   colNumber,
   rowNumber,
   initialImage,
+  imageScale = 1,
+  controls,
   rippleColors,
 }: MultipleLookupProps) {
   const fileInputId = useId();
@@ -121,8 +158,13 @@ export default function MultipleLookup({
   const [uploadedImage, setUploadedImage] = useState<string>();
   const [uploadFailed, setUploadFailed] = useState(false);
   const image = uploadedImage || initialImage;
-  const [autoRows, setAutoRows] = useState(0);
+  const [area, setArea] = useState({ width: 0, height: 0 });
   const auto = rowNumber === "auto";
+  // Reuse the last measurement when the density changes.
+  const cellSize = Math.max(12, area.width / colNumber);
+  const autoRows = area.width
+    ? Math.max(1, Math.round(area.height / cellSize))
+    : 0;
   const rows = auto ? autoRows : rowNumber;
   const gridRef = useRef<HTMLDivElement>(null);
   const colorRef = useRef<HTMLDivElement>(null);
@@ -168,14 +210,12 @@ export default function MultipleLookup({
         bounds.height !== previousBounds.height
       ) {
         if (previousBounds) cancelEffects();
-        if (auto && bounds.width > 0 && colNumber > 0) {
-          // Keep cells close to square, even when the picker or browser bars resize.
-          const cellSize = Math.max(12, bounds.width / colNumber);
-          const nextRows = Math.max(1, Math.round(bounds.height / cellSize));
-          if (nextRows !== rows) {
-            setAutoRows(nextRows);
-            return;
-          }
+        if (
+          auto &&
+          (area.width !== bounds.width || area.height !== bounds.height)
+        ) {
+          setArea({ width: bounds.width, height: bounds.height });
+          return;
         }
         // Cache centers relative to the grid, using the unrotated cell wrappers.
         for (const arrow of arrows) {
@@ -196,8 +236,8 @@ export default function MultipleLookup({
           const angle = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
           // Use the closest equivalent angle so crossing north takes the short arc.
           arrow.angle = angle + 360 * Math.round((arrow.angle - angle) / 360);
-          arrow.img.style.transform = `rotate(${arrow.angle}deg)`;
         }
+        arrow.img.style.transform = `rotate(${arrow.angle}deg) scale(var(--arrow-scale))`;
         arrow.opacity = Math.max(0, 1 - distance / FADE_DISTANCE);
         arrow.img.style.opacity = String(arrow.opacity);
       }
@@ -284,7 +324,7 @@ export default function MultipleLookup({
       window.removeEventListener("scroll", scheduleDraw, true);
       if (frame !== null) cancelAnimationFrame(frame);
     };
-  }, [auto, colNumber, rows, rippleColors]);
+  }, [auto, area, colNumber, rows, rippleColors]);
 
   useEffect(() => {
     return () => {
@@ -340,13 +380,7 @@ export default function MultipleLookup({
             placeholder="이미지 파일 업로드"
             readOnly
             aria-label="이미지 선택 상태"
-            value={
-              uploadFailed
-                ? "열 수 없어요"
-                : image
-                  ? "파일 선택됨"
-                  : ""
-            }
+            value={uploadFailed ? "열 수 없어요" : image ? "파일 선택됨" : ""}
           />
           <label htmlFor={fileInputId} className="sm:mt-0 sm:ml-2">
             Custom
@@ -367,6 +401,7 @@ export default function MultipleLookup({
               Reset
             </button>
           )}
+          {controls}
         </div>
       </div>
       <section
@@ -375,27 +410,14 @@ export default function MultipleLookup({
         <div
           ref={gridRef}
           className={`relative grid w-full ${auto ? "h-full auto-rows-fr" : ""}`}
-          style={{
-            gridTemplateColumns: `repeat(${colNumber}, minmax(0, 1fr))`,
-          }}
+          style={
+            {
+              gridTemplateColumns: `repeat(${colNumber}, minmax(0, 1fr))`,
+              "--arrow-scale": imageScale,
+            } as CSSProperties
+          }
         >
-          {Array.from({ length: rows * colNumber }, (_, index) => (
-            <div
-              key={index}
-              className="flex min-h-0 items-center justify-center"
-            >
-              <Image
-                className="max-h-full w-full object-contain opacity-0"
-                src={image || "/arrow-ui.svg"}
-                alt=""
-                width={100}
-                height={100}
-                draggable={false}
-                loading="eager"
-                style={{ transition: "transform 0.1s ease-out" }}
-              />
-            </div>
-          ))}
+          <Cells count={rows * colNumber} src={image || "/arrow-ui.svg"} />
           {rippleColors && (
             <div ref={colorRef} aria-hidden="true" className="ripple-color" />
           )}

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useDeferredValue, useEffect, useState } from "react";
+import GridControls, { defaultGrid } from "./GridControls";
 import MultipleLookup, {
   type RippleColors,
 } from "../components/MultipleLookup";
@@ -14,6 +15,8 @@ const palettes = new Map<string, RippleColors>([
 
 export default function Home() {
   const [colors, setColors] = useState<RippleColors>("rainbow");
+  const [grid, setGrid] = useState(defaultGrid);
+  const columns = useDeferredValue(grid.columns);
 
   useEffect(() => {
     const name = new URLSearchParams(window.location.search).get("palette");
@@ -23,7 +26,13 @@ export default function Home() {
 
   return (
     <main className="isolate flex h-full w-full flex-col bg-black supports-[height:100dvh]:h-dvh">
-      <MultipleLookup colNumber={20} rowNumber="auto" rippleColors={colors} />
+      <MultipleLookup
+        colNumber={columns}
+        rowNumber="auto"
+        imageScale={grid.size / 100}
+        rippleColors={colors}
+        controls={<GridControls value={grid} onChange={setGrid} />}
+      />
     </main>
   );
 }
