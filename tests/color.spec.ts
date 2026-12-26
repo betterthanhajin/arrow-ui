@@ -77,6 +77,72 @@ test("the default demo advances the rainbow on each tap", async ({ page }) => {
   expect(second.redMinusGreen).toBeLessThan(0);
 });
 
+test("the palette picker changes the next ripple and keeps the current image and grid", async ({
+  page,
+}) => {
+  await openGrid(page);
+  await page.getByLabel("Custom").setInputFiles("public/arrow-ui.svg");
+  const image = page.locator("section img").first();
+  await expect(image).toHaveAttribute("src", /^blob:/);
+  const src = await image.getAttribute("src");
+  const grid = page.getByRole("button", { name: /Grid/ });
+  await grid.tap();
+  const picker = page.getByRole("group", { name: "컬러 팔레트" });
+  await expect(picker.getByRole("radio", { name: "무지개" })).toBeChecked();
+  const size = page.getByRole("slider", { name: "크기" });
+  await size.press("End");
+  await picker.getByRole("radio", { name: "바다" }).tap();
+  await expect(page.locator("section canvas")).toHaveCount(0);
+  await expect(size).toHaveValue("140");
+  await expect(image).toHaveAttribute("src", src!);
+  await grid.tap();
+  await page.clock.runFor(32);
+  expect((await colors(page)).total).toBe(0);
+  await page.touchscreen.tap(200, 436);
+  await page.clock.runFor(160);
+  expect((await colors(page)).redMinusGreen).toBeLessThan(0);
+
+  await grid.tap();
+  await picker.getByRole("radio", { name: "노을" }).tap();
+  await page.getByRole("button", { name: "기본값" }).tap();
+  await expect(picker.getByRole("radio", { name: "노을" })).toBeChecked();
+  await expect(size).toHaveValue("100");
+  await grid.tap();
+  await page.clock.runFor(32);
+  expect((await colors(page)).total).toBe(0);
+  await page.touchscreen.tap(200, 436);
+  await page.clock.runFor(160);
+  expect((await colors(page)).redMinusGreen).toBeGreaterThan(0);
+});
+
+test("palette links and keyboard selection survive reload without losing URL details", async ({
+  page,
+}) => {
+  await page.goto("/?demo=1&palette=dusk#sample");
+  const grid = page.getByRole("button", { name: /Grid/ });
+  const aurora = page.getByRole("radio", { name: "오로라" });
+  const rainbow = page.getByRole("radio", { name: "무지개" });
+  await grid.tap();
+  await expect(aurora).toBeChecked();
+  const historyLength = await page.evaluate(() => history.length);
+  await aurora.press("ArrowLeft");
+  await expect(rainbow).toBeChecked();
+  await expect(page.locator("section canvas")).toHaveCount(1);
+  await expect(page).toHaveURL(/\?demo=1&palette=rainbow#sample$/);
+  await rainbow.press("Escape");
+  await expect(grid).toBeFocused();
+  await grid.tap();
+  await page.getByRole("radio", { name: "바다" }).tap();
+  await expect(page).toHaveURL(/\?demo=1&palette=ocean#sample$/);
+  expect(await page.evaluate(() => history.length)).toBe(historyLength);
+  await page.reload();
+  await grid.tap();
+  await expect(page.getByRole("radio", { name: "바다" })).toBeChecked();
+  await page.goto("/?palette=unknown");
+  await grid.tap();
+  await expect(rainbow).toBeChecked();
+});
+
 test("color follows the expanding crest and fades back to white", async ({
   page,
 }) => {

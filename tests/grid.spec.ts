@@ -10,6 +10,26 @@ async function arrowScale(page: Page) {
     });
 }
 
+test("all four palette choices stay in view on a small phone in either orientation", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto("/?palette=sunset");
+  await page.getByRole("button", { name: /Grid/ }).tap();
+  const options = page.getByRole("radio");
+  await expect(options).toHaveCount(4);
+  for (const [width, height] of [
+    [320, 568],
+    [568, 320],
+    [640, 320],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(options.first()).toBeInViewport({ ratio: 1 });
+    await expect(options.last()).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("radio", { name: "노을" })).toBeChecked();
+  }
+});
+
 test("size changes independently of density and survives closing the controls", async ({
   page,
 }) => {

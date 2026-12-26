@@ -99,12 +99,45 @@ html {
   font-variant-numeric: tabular-nums;
 }
 
-.grid-panel input {
+.grid-panel input[type="range"] {
   display: block;
   width: 100%;
   height: 40px;
   accent-color: #fff;
   cursor: pointer;
+}
+
+/* Keep the swatches in reach when the phone is horizontal. */
+@media (max-height: 440px) {
+  .grid-panel:not([hidden]) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) 3.25rem;
+    grid-auto-flow: dense;
+    column-gap: 12px;
+    align-items: center;
+    max-height: calc(100dvh - 104px);
+    padding-block: 4px;
+  }
+
+  .grid-panel > div,
+  .grid-panel > fieldset {
+    grid-column: 1 / -1;
+    margin: 0;
+    padding-bottom: 0;
+  }
+
+  .grid-panel legend {
+    margin-bottom: 4px;
+  }
+
+  .grid-panel output {
+    grid-column: 3;
+    text-align: right;
+  }
+
+  .grid-panel input[type="range"] {
+    grid-column: 2;
+  }
 }
 
 /* Tint the arrows and leave a softer wash of light between cells. */

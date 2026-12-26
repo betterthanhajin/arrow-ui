@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { palettes, swatch, type Palette } from "./palettes";
 
 export const defaultGrid = { size: 100, columns: 20 };
 
@@ -7,9 +8,13 @@ type Grid = typeof defaultGrid;
 export default function GridControls({
   value,
   onChange,
+  palette,
+  onPaletteChange,
 }: {
   value: Grid;
   onChange: (next: Grid) => void;
+  palette: Palette;
+  onPaletteChange: (next: Palette) => void;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -46,12 +51,18 @@ export default function GridControls({
       <button
         ref={toggle}
         type="button"
-        title="화살표 크기와 밀도 조절"
+        title={`화살표 크기, 밀도와 컬러 팔레트 설정 (현재 ${palette.name})`}
+        className="relative"
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen(!open)}
       >
         Grid
+        <span
+          aria-hidden="true"
+          className="absolute inset-x-0 bottom-0 h-1"
+          style={{ background: swatch(palette) }}
+        />
       </button>
       <div id={id} className="grid-panel" hidden={!open} lang="ko">
         <div className="flex items-center justify-between">
@@ -90,6 +101,31 @@ export default function GridControls({
             onChange({ ...value, columns: e.target.valueAsNumber })
           }
         />
+        <fieldset className="mt-2 min-w-0 pb-2">
+          <legend className="mb-2">컬러 팔레트</legend>
+          <div className="grid grid-cols-4 gap-1.5">
+            {palettes.map((option) => (
+              <label key={option.id} className="relative">
+                <input
+                  className="peer absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  type="radio"
+                  name={id + "-palette"}
+                  value={option.id}
+                  checked={palette.id === option.id}
+                  onChange={() => onPaletteChange(option)}
+                />
+                <span className="flex flex-col items-center gap-1.5 border border-neutral-600 px-1.5 py-2 text-sm peer-checked:border-white peer-checked:bg-white peer-checked:text-black peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-white">
+                  <span
+                    aria-hidden="true"
+                    className="h-3 w-full rounded-full"
+                    style={{ background: swatch(option) }}
+                  />
+                  {option.name}
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
       </div>
     </div>
   );

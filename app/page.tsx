@@ -2,27 +2,25 @@
 
 import { useDeferredValue, useEffect, useState } from "react";
 import GridControls, { defaultGrid } from "./GridControls";
-import MultipleLookup, {
-  type RippleColors,
-} from "../components/MultipleLookup";
-
-const palettes = new Map<string, RippleColors>([
-  ["ocean", ["#32ffeb", "#387aff", "#a451ff"]],
-  ["dusk", ["#ff68bf", "#b16aff", "#51dfff"]],
-  ["sunset", ["#fff066", "#ff962e", "#ff5367"]],
-  ["rainbow", "rainbow"],
-]);
+import { palettes, type Palette } from "./palettes";
+import MultipleLookup from "../components/MultipleLookup";
 
 export default function Home() {
-  const [colors, setColors] = useState<RippleColors>("rainbow");
+  const [palette, setPalette] = useState<Palette>(palettes[0]);
   const [grid, setGrid] = useState(defaultGrid);
   const columns = useDeferredValue(grid.columns);
 
   useEffect(() => {
-    const name = new URLSearchParams(window.location.search).get("palette");
-    const palette = name && palettes.get(name);
-    if (palette) setColors(palette);
+    const id = new URLSearchParams(window.location.search).get("palette");
+    setPalette(palettes.find((option) => option.id === id) ?? palettes[0]);
   }, []);
+
+  function selectPalette(next: Palette) {
+    setPalette(next);
+    const url = new URL(window.location.href);
+    url.searchParams.set("palette", next.id);
+    window.history.replaceState(window.history.state, "", url);
+  }
 
   return (
     <main className="isolate flex h-full w-full flex-col bg-black supports-[height:100dvh]:h-dvh">
@@ -30,8 +28,15 @@ export default function Home() {
         colNumber={columns}
         rowNumber="auto"
         imageScale={grid.size / 100}
-        rippleColors={colors}
-        controls={<GridControls value={grid} onChange={setGrid} />}
+        rippleColors={palette.colors}
+        controls={
+          <GridControls
+            value={grid}
+            onChange={setGrid}
+            palette={palette}
+            onPaletteChange={selectPalette}
+          />
+        }
       />
     </main>
   );
