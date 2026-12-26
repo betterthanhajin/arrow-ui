@@ -166,3 +166,13 @@ test("a broken upload leaves the last working image in place", async ({
     .toBe(20);
   await expectTarget(page, 20, 160);
 });
+
+test("tracks an embedded grid that moved without changing size", async ({
+  page,
+}) => {
+  await page.locator("section").evaluate((section) => {
+    section.style.transform = "translateY(55px)";
+  });
+  await page.mouse.move(115, 200);
+  await expectTarget(page, 115, 200);
+});

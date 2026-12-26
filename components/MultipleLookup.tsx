@@ -34,27 +34,30 @@ export default function MultipleLookup({
       angle: 0,
     }));
     let frame: number | null = null;
-    let needsMeasurement = true;
+    let previousBounds: DOMRect | undefined;
 
-    function draw() {
+    const draw = () => {
       frame = null;
-      if (needsMeasurement) {
-        // Measure unrotated cells before writing any transforms.
+      // The grid can move when nearby content loads, even if its size is unchanged.
+      const bounds = grid.getBoundingClientRect();
+      if (
+        bounds.width !== previousBounds?.width ||
+        bounds.height !== previousBounds.height
+      ) {
+        // Cache centers relative to the grid, using the unrotated cell wrappers.
         for (const arrow of arrows) {
           const box = arrow.img.parentElement!.getBoundingClientRect();
-          arrow.x = box.left + box.width / 2;
-          arrow.y = box.top + box.height / 2;
+          arrow.x = box.left - bounds.left + box.width / 2;
+          arrow.y = box.top - bounds.top + box.height / 2;
         }
-        needsMeasurement = false;
+        previousBounds = bounds;
       }
 
-      const target = pointer.current ?? {
-        x: window.innerWidth / 2,
-        y: window.innerHeight / 2,
-      };
+      const x = (pointer.current?.x ?? window.innerWidth / 2) - bounds.left;
+      const y = (pointer.current?.y ?? window.innerHeight / 2) - bounds.top;
       for (const arrow of arrows) {
-        const dx = target.x - arrow.x;
-        const dy = target.y - arrow.y;
+        const dx = x - arrow.x;
+        const dy = y - arrow.y;
         const distance = Math.hypot(dx, dy);
         if (distance > 0) {
           const angle = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
@@ -66,7 +69,7 @@ export default function MultipleLookup({
           Math.max(0, 1 - distance / FADE_DISTANCE)
         );
       }
-    }
+    };
 
     function scheduleDraw() {
       if (frame === null) frame = requestAnimationFrame(draw);
@@ -78,25 +81,20 @@ export default function MultipleLookup({
       scheduleDraw();
     }
 
-    function refreshLayout() {
-      needsMeasurement = true;
-      scheduleDraw();
-    }
-
-    const observer = new ResizeObserver(refreshLayout);
+    const observer = new ResizeObserver(scheduleDraw);
     observer.observe(grid);
     window.addEventListener("pointerdown", track);
     window.addEventListener("pointermove", track);
-    window.addEventListener("resize", refreshLayout);
-    window.addEventListener("scroll", refreshLayout, true);
+    window.addEventListener("resize", scheduleDraw);
+    window.addEventListener("scroll", scheduleDraw, true);
     scheduleDraw();
 
     return () => {
       observer.disconnect();
       window.removeEventListener("pointerdown", track);
       window.removeEventListener("pointermove", track);
-      window.removeEventListener("resize", refreshLayout);
-      window.removeEventListener("scroll", refreshLayout, true);
+      window.removeEventListener("resize", scheduleDraw);
+      window.removeEventListener("scroll", scheduleDraw, true);
       if (frame !== null) cancelAnimationFrame(frame);
     };
   }, [colNumber, rowNumber]);
