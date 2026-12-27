@@ -1,31 +1,11 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { test, expectDirection } from "./field";
+import { expect, type Locator } from "@playwright/test";
 
 async function center(link: Locator) {
   return link.evaluate((element) => {
     const box = element.getBoundingClientRect();
     return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
   });
-}
-
-async function expectDirection(
-  page: Page,
-  index: number,
-  target: { x: number; y: number },
-) {
-  const img = page.locator("section img").nth(index);
-  await expect
-    .poll(() =>
-      img.evaluate((el, point) => {
-        const box = el.parentElement!.getBoundingClientRect();
-        const dx = point.x - box.left - box.width / 2;
-        const dy = point.y - box.top - box.height / 2;
-        const m = new DOMMatrix(getComputedStyle(el).transform);
-        return (
-          (-m.c * dx - m.d * dy) / (Math.hypot(dx, dy) * Math.hypot(m.c, m.d))
-        );
-      }, target),
-    )
-    .toBeGreaterThan(0.99999);
 }
 
 test("nearby arrows aim at the closest menu link, distant ones keep tracking", async ({
@@ -96,9 +76,9 @@ test("dragging from the grid onto a link keeps drawing without navigating", asyn
   await page.mouse.down();
   await page.mouse.move(point.x, point.y, { steps: 5 });
   await expect(link).toHaveAttribute("data-near", "");
-  await expect(page.locator("section canvas")).toBeVisible();
+  await expect(page.locator(".arrow-trail")).toBeVisible();
   await page.mouse.up();
-  await expect(page.locator("section canvas")).toBeHidden();
+  await expect(page.locator(".arrow-trail")).toBeHidden();
   expect(page.context().pages()).toHaveLength(1);
   await expect(page).toHaveURL("/");
 });

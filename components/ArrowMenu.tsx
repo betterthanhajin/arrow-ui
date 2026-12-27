@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  forwardRef,
-  memo,
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-} from "react";
+import { forwardRef, useEffect, useRef, type CSSProperties } from "react";
 
 export type ArrowMenuItem = { label: string; href: string };
 export type RippleColors = Palette | "rainbow";
@@ -19,6 +12,8 @@ export interface ArrowMenuProps {
   columns?: number;
   rows?: number | "auto";
   image?: string;
+  /** Keep native image playback for animation instead of caching one frame. */
+  animatedImage?: boolean;
   imageScale?: number;
   rippleColors?: RippleColors | null;
   /** Track the entire window when using the menu as a full-page background. */
@@ -42,6 +37,9 @@ export function ArrowMenu({
   columns = 20,
   rows: rowNumber = "auto",
   image = DEFAULT_ARROW,
+  animatedImage = /^(?:data:image\/(?:gif|apng)[;,])|\.(?:gif|apng)(?:[?#]|$)/i.test(
+    image,
+  ),
   imageScale = 1,
   rippleColors = "rainbow",
   trackWindow = false,
@@ -50,14 +48,9 @@ export function ArrowMenu({
   style,
 }: ArrowMenuProps) {
   const colNumber = Math.max(1, Math.floor(columns));
-  const [area, setArea] = useState({ width: 0, height: 0 });
-  const auto = rowNumber === "auto";
-  // Reuse the last measurement when the density changes.
-  const cellSize = Math.max(12, area.width / colNumber);
-  const autoRows = area.width
-    ? Math.max(1, Math.round(area.height / cellSize))
-    : 0;
-  const rows = auto ? autoRows : Math.max(1, Math.floor(rowNumber));
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const liveRef = useRef<HTMLDivElement>(null);
+  const sourceRef = useRef<HTMLImageElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLElement>(null);
   const colorRef = useRef<HTMLDivElement>(null);
@@ -67,9 +60,11 @@ export function ArrowMenu({
 
   useEffect(() => {
     const grid = gridRef.current;
-    if (!grid) return;
+    const canvas = canvasRef.current;
+    const source = sourceRef.current;
+    const live = liveRef.current;
+    if (!grid || !canvas || !source) return;
     const surface = grid.parentElement!;
-    const gridStyle = grid.style;
     const pointerTarget = trackWindow ? window : surface;
     const menu = menuRef.current;
     const colorLayer = colorRef.current;
@@ -78,14 +73,12 @@ export function ArrowMenu({
         ? createDragTrail(trailRef.current, TRAIL_MS, rippleColors)
         : undefined;
 
-    const arrows = Array.from(grid.querySelectorAll("img"), (img) => ({
-      img,
-      x: 0,
-      y: 0,
-      angle: 0,
-      opacity: 0,
-      pulsing: false,
-    }));
+    let field: Field | undefined;
+    let started = 0;
+    let lastPaint = 0;
+    let lastDirection = 0;
+    let turning = false;
+    const duration = followScroll ? 160 : 100;
     const reducedMotion = window.matchMedia(REDUCED_MOTION);
     let ripples: Ripple[] = [];
     let trackingChanged = true;
@@ -109,7 +102,7 @@ export function ArrowMenu({
     function settleSpeed() {
       window.clearTimeout(settleTimer);
       speed = 0;
-      gridStyle.removeProperty("--arrow-speed");
+      scheduleDraw();
     }
 
     function updateSpeed(delta: number, time: number) {
@@ -125,11 +118,6 @@ export function ArrowMenu({
         (continuing ? speed : 0) * (1 - blend) + sample * blend,
       );
 
-      // All cells share one speed. Skip tiny fluctuations between frames.
-      gridStyle.setProperty(
-        "--arrow-speed",
-        String(Math.round(speed * 20) / 20),
-      );
       window.clearTimeout(settleTimer);
       settleTimer = window.setTimeout(settleSpeed, 180);
     }
@@ -174,11 +162,8 @@ export function ArrowMenu({
             // Move the wave with the visible rows without restarting on every tick.
             const start = continuing ? scrollWave?.start : undefined;
             scrollWave = visibleWave(colorLayer, target, start);
-            if (frame === null) frame = requestAnimationFrame(draw);
           }
           updateSpeed(delta, event.timeStamp);
-          // Reuse the existing rotations until the direction changes.
-          if (continuing) return;
           direction = next;
         }
       }
@@ -189,6 +174,7 @@ export function ArrowMenu({
       if (!event.matches) return;
       cancelEffects();
       restoreTracking();
+      scheduleDraw();
     }
 
     function cancelEffects() {
@@ -197,33 +183,38 @@ export function ArrowMenu({
       if (!ripples.length) return;
       ripples = [];
       colorLayer?.style.removeProperty("--waves");
-      arrows.forEach(resetPulse);
     }
 
-    const updateTracking = () => {
-      // The grid can move when nearby content loads, even if its size is unchanged.
+    const updateTracking = (now: number) => {
       const bounds = grid.getBoundingClientRect();
-      if (
+      const resized =
+        !field ||
+        field.dpr !== window.devicePixelRatio ||
         bounds.width !== previousBounds?.width ||
-        bounds.height !== previousBounds.height
-      ) {
+        bounds.height !== previousBounds.height;
+      if (resized) {
         if (previousBounds) cancelEffects();
-        if (
-          auto &&
-          (area.width !== bounds.width || area.height !== bounds.height)
-        ) {
-          setArea({ width: bounds.width, height: bounds.height });
-          return;
-        }
-        // Cache centers relative to the grid, using the unrotated cell wrappers.
-        for (const arrow of arrows) {
-          const box = arrow.img.parentElement!.getBoundingClientRect();
-          arrow.x = box.left - bounds.left + box.width / 2;
-          arrow.y = box.top - bounds.top + box.height / 2;
-        }
+        field = createField(
+          canvas,
+          source,
+          bounds,
+          colNumber,
+          rowNumber,
+          imageScale,
+          live,
+        );
       }
       previousBounds = bounds;
-
+      if (!field) return;
+      // A speed change alone does not retarget every arrow or restart the turn.
+      if (!resized && direction && lastDirection === direction) return;
+      lastDirection = direction;
+      // Sample the last visible orientation before retargeting. Interpolate
+      // the shortest arc, including across the -π / π boundary.
+      const animate = !resized && !reducedMotion.matches;
+      const elapsed = Math.min(32, Math.max(0, now - lastPaint));
+      started = now - (animate ? elapsed : duration);
+      const { arrows } = field;
       const x = pointer.current
         ? pointer.current.x - bounds.left
         : trackWindow
@@ -238,12 +229,7 @@ export function ArrowMenu({
         for (const arrow of arrows) {
           const ratio = arrow.y / (bounds.height || 1);
           const leading = direction > 0 ? ratio : 1 - ratio;
-          pointArrow(
-            arrow,
-            direction > 0 ? 180 : 0,
-            0.35 + 0.65 * leading,
-            true,
-          );
+          pointArrow(arrow, direction > 0 ? Math.PI : 0, 0.35 + 0.65 * leading);
         }
         return;
       }
@@ -265,26 +251,30 @@ export function ArrowMenu({
         const dy = y + (ty - y) * weight - arrow.y;
         const distance = Math.hypot(dx, dy);
         const angle =
-          distance > 0
-            ? (Math.atan2(dy, dx) * 180) / Math.PI + 90
-            : arrow.angle;
+          distance > 0 ? Math.atan2(dy, dx) + Math.PI / 2 : arrow.angle;
         pointArrow(arrow, angle, Math.max(0, 1 - distance / FADE_DISTANCE));
       }
     };
 
     function draw(now: number) {
       frame = null;
+      const repaint = trackingChanged || turning || ripples.length > 0;
       if (trackingChanged) {
         trackingChanged = false;
-        updateTracking();
+        updateTracking(now);
       }
       if (ripples.length) {
         ripples = ripples.filter((wave) => wave.end > now);
-        drawRipples(arrows, ripples, now);
         if (colorLayer) {
           const gradients = ripples.map((wave) => colorWave(wave, now));
           colorLayer.style.setProperty("--waves", gradients.join(","));
         }
+      }
+      if (repaint) {
+        const progress = Math.min(1, Math.max(0, now - started) / duration);
+        turning = !!field && progress < 1;
+        if (field) paintField(field, progress, direction, speed, ripples, now);
+        lastPaint = now;
       }
       if (scrollWave && colorLayer && rippleColors) {
         const progress = Math.max(0, now - scrollWave.start) / SCROLL_MS;
@@ -298,7 +288,7 @@ export function ArrowMenu({
         }
       }
       const painting = previousBounds && trail?.draw(now, previousBounds);
-      if (ripples.length || painting || scrollWave)
+      if (turning || ripples.length || painting || scrollWave)
         frame = requestAnimationFrame(draw);
     }
 
@@ -328,7 +318,7 @@ export function ArrowMenu({
     }
 
     const startRipple = (event: PointerEvent) => {
-      if (!event.isPrimary || event.button !== 0) return;
+      if (!field || !event.isPrimary || event.button !== 0) return;
       // WebKit can update an existing MediaQueryList after the next pointer event.
       if (window.matchMedia(REDUCED_MOTION).matches) return;
       const bounds = grid.getBoundingClientRect();
@@ -343,12 +333,18 @@ export function ArrowMenu({
         hue.current = (hue.current + 60) % 360;
       }
       if (ripples.length >= MAX_RIPPLES) ripples.shift();
-      ripples.push(createRipple(arrows, x, y, bounds, colNumber, colors));
+      ripples.push(createRipple(field.arrows, x, y, bounds, colNumber, colors));
       scheduleDraw();
     };
 
     const observer = new ResizeObserver(scheduleDraw);
     observer.observe(grid);
+    function reload() {
+      field = undefined;
+      scheduleDraw();
+    }
+    source.addEventListener("load", reload);
+    canvas.addEventListener("contextrestored", reload);
     if (menu) {
       observer.observe(menu);
       menu.addEventListener("focusin", focusMenu);
@@ -370,7 +366,10 @@ export function ArrowMenu({
     return () => {
       observer.disconnect();
       window.clearTimeout(restoreTimer);
-      settleSpeed();
+      window.clearTimeout(settleTimer);
+      source.removeEventListener("load", reload);
+      canvas.removeEventListener("contextrestored", reload);
+      live?.replaceChildren();
       menu?.removeEventListener("focusin", focusMenu);
       menu?.removeEventListener("focusout", scheduleDraw);
       grid.removeEventListener("pointerdown", startRipple);
@@ -388,10 +387,11 @@ export function ArrowMenu({
       if (frame !== null) cancelAnimationFrame(frame);
     };
   }, [
-    auto,
-    area,
     colNumber,
-    rows,
+    rowNumber,
+    image,
+    animatedImage,
+    imageScale,
     rippleColors,
     menuItems,
     trackWindow,
@@ -407,17 +407,16 @@ export function ArrowMenu({
     >
       {/* Preserve the literal CSS in server HTML. Never interpolate props here. */}
       <style dangerouslySetInnerHTML={{ __html: styles }} />
-      <div
-        ref={gridRef}
-        className="arrow-field"
-        style={
-          {
-            gridTemplateColumns: `repeat(${colNumber}, minmax(0, 1fr))`,
-            "--arrow-scale": imageScale,
-          } as CSSProperties
-        }
-      >
-        <Cells count={rows * colNumber} src={image} />
+      <div ref={gridRef} className="arrow-field">
+        <img ref={sourceRef} src={image} alt="" hidden draggable={false} />
+        <canvas
+          ref={canvasRef}
+          className="arrow-renderer"
+          aria-hidden="true"
+          width={0}
+          height={0}
+        />
+        {animatedImage && <div ref={liveRef} aria-hidden="true" />}
         {rippleColors && (
           <>
             <div ref={colorRef} aria-hidden="true" className="ripple-color" />
@@ -517,15 +516,6 @@ const TRAIL_MS = 500;
 const MAX_RIPPLES = 3;
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 
-interface Arrow {
-  img: HTMLImageElement;
-  x: number;
-  y: number;
-  angle: number;
-  opacity: number;
-  pulsing: boolean;
-}
-
 // Ignore rubber-band overscroll at either edge on touch devices.
 function scrollPosition(el: Element) {
   return Math.max(0, Math.min(el.scrollTop, el.scrollHeight - el.clientHeight));
@@ -585,20 +575,163 @@ function scrollGradient(
     transparent ${front - 64}%, ${stops.join(", ")}, transparent ${front}%)`;
 }
 
-function pointArrow(
-  arrow: Arrow,
-  angle: number,
-  opacity: number,
-  scrolling = false,
+function createField(
+  canvas: HTMLCanvasElement,
+  source: HTMLImageElement,
+  bounds: DOMRect,
+  columns: number,
+  rowNumber: number | "auto",
+  imageScale: number,
+  live: HTMLDivElement | null,
 ) {
-  // Use the closest equivalent angle so crossing north takes the short arc.
-  arrow.angle = angle + 360 * Math.round((arrow.angle - angle) / 360);
-  const shift = scrolling
-    ? " translateY(var(--arrow-travel)) scale(var(--arrow-boost))"
-    : "";
-  arrow.img.style.transform = `rotate(${arrow.angle}deg)${shift} scale(var(--arrow-scale))`;
-  arrow.opacity = opacity;
-  arrow.img.style.opacity = String(opacity);
+  const ctx = canvas.getContext("2d", { alpha: false });
+  if (
+    !ctx ||
+    !source.naturalWidth ||
+    !source.naturalHeight ||
+    !bounds.width ||
+    !bounds.height
+  )
+    return;
+
+  const cellWidth = bounds.width / columns;
+  const rows = Math.max(
+    1,
+    rowNumber === "auto"
+      ? Math.round(bounds.height / Math.max(12, cellWidth))
+      : Math.floor(rowNumber),
+  );
+  const cellHeight = bounds.height / rows;
+  const fit = Math.min(
+    cellWidth / source.naturalWidth,
+    cellHeight / source.naturalHeight,
+  );
+  const width = source.naturalWidth * fit;
+  const height = source.naturalHeight * fit;
+  const dpr = window.devicePixelRatio || 1;
+  // Bound the backing store on large high-DPI displays.
+  const ratio = Math.min(
+    dpr,
+    Math.sqrt(4_000_000 / (bounds.width * bounds.height)),
+  );
+  canvas.width = Math.max(1, Math.round(bounds.width * ratio));
+  canvas.height = Math.max(1, Math.round(bounds.height * ratio));
+  const sx = canvas.width / bounds.width;
+  const sy = canvas.height / bounds.height;
+
+  // Decode and resize once. Every cell reuses the same small bitmap, even
+  // when the original is a large photo or a vector image.
+  const sprite = document.createElement("canvas");
+  const resolution = ratio * Math.max(1, imageScale) * 1.5;
+  sprite.width = Math.max(1, Math.ceil(width * resolution));
+  sprite.height = Math.max(1, Math.ceil(height * resolution));
+  const paint = sprite.getContext("2d");
+  if (!paint) return;
+  paint.imageSmoothingQuality = "high";
+  if (!live) paint.drawImage(source, 0, 0, sprite.width, sprite.height);
+
+  const arrows = Array.from({ length: rows * columns }, (_, i) => ({
+    x: ((i % columns) + 0.5) * cellWidth,
+    y: (Math.floor(i / columns) + 0.5) * cellHeight,
+    angle: 0,
+    from: 0,
+    target: 0,
+    opacity: 0,
+    fadeFrom: 0,
+    fadeTo: 0,
+  }));
+  // A bitmap freezes animated files. Only these use native image playback.
+  const images =
+    live &&
+    arrows.map(({ x, y }) => {
+      const img = source.cloneNode(false) as HTMLImageElement;
+      img.hidden = false;
+      img.style.cssText = `position:absolute;pointer-events:none;left:${x - width / 2}px;top:${y - height / 2}px;width:${width}px;height:${height}px`;
+      return img;
+    });
+  if (images) live.replaceChildren(...images);
+  return {
+    ctx,
+    sprite,
+    arrows,
+    images,
+    sx,
+    sy,
+    width,
+    height,
+    imageScale,
+    dpr,
+  };
+}
+
+type Field = NonNullable<ReturnType<typeof createField>>;
+type Arrow = Field["arrows"][number];
+
+function pointArrow(arrow: Arrow, angle: number, opacity: number) {
+  const turn = Math.PI * 2;
+  arrow.from = arrow.angle;
+  arrow.target = angle + turn * Math.round((arrow.angle - angle) / turn);
+  arrow.fadeFrom = arrow.opacity;
+  arrow.fadeTo = opacity;
+}
+
+// A single clock drives all turns, scroll offsets and overlapping ripples.
+function paintField(
+  field: Field,
+  progress: number,
+  scroll: number,
+  speed: number,
+  ripples: Ripple[],
+  now: number,
+) {
+  const { ctx, sprite, arrows, sx, sy, width, height, imageScale } = field;
+  const easing = 1 - (1 - progress) ** 2;
+  const shift = scroll * (0.06 + 0.3 * speed) * height;
+  const baseScale = imageScale * (1 + 0.36 * speed);
+  if (!field.images) {
+    ctx.resetTransform();
+    ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  }
+  for (let i = 0; i < arrows.length; i++) {
+    const arrow = arrows[i];
+    arrow.angle = arrow.from + (arrow.target - arrow.from) * easing;
+    arrow.opacity = arrow.fadeFrom + (arrow.fadeTo - arrow.fadeFrom) * easing;
+    let strength = 0,
+      x = 0,
+      y = 0;
+    for (const ripple of ripples) {
+      const cell = ripple.cells[i];
+      const t = (now - cell.arrival) / PULSE_MS;
+      if (t <= 0 || t >= 1) continue;
+      const pulse = Math.sin(t * Math.PI * 2) * (1 - t);
+      strength += pulse;
+      x += pulse * cell.dx;
+      y += pulse * cell.dy;
+    }
+    const limit = Math.max(1, Math.abs(strength));
+    const intensity = strength / limit;
+    const opacity = Math.min(1, Math.max(0, arrow.opacity + intensity * 0.65));
+    const scale = baseScale * (1 + intensity * 0.5);
+    if (field.images) {
+      const style = field.images[i].style;
+      style.opacity = String(opacity);
+      style.transform = `translate(${x / limit}px, ${shift + y / limit}px) rotate(${arrow.angle}rad) scale(${scale})`;
+      continue;
+    }
+    if (!opacity) continue;
+    const cos = Math.cos(arrow.angle) * scale;
+    const sin = Math.sin(arrow.angle) * scale;
+    ctx.globalAlpha = opacity;
+    ctx.setTransform(
+      sx * cos,
+      sy * sin,
+      -sx * sin,
+      sy * cos,
+      sx * (arrow.x + x / limit),
+      sy * (arrow.y + shift + y / limit),
+    );
+    ctx.drawImage(sprite, -width / 2, -height / 2, width, height);
+  }
 }
 
 // Each cell gets one outward push and a smaller rebound. Rotation stays independent.
@@ -640,69 +773,6 @@ function colorWave(wave: Ripple, now: number) {
     ${crest} ${radius(56)}px,
     transparent ${radius(0)}px)`;
 }
-
-function resetPulse(arrow: Arrow) {
-  if (!arrow.pulsing) return;
-  const style = arrow.img.style;
-  style.translate = "";
-  style.scale = "";
-  style.opacity = String(arrow.opacity);
-  arrow.pulsing = false;
-}
-
-function drawRipples(arrows: Arrow[], ripples: Ripple[], now: number) {
-  for (let i = 0; i < arrows.length; i++) {
-    const arrow = arrows[i];
-    let strength = 0;
-    let x = 0;
-    let y = 0;
-    for (const ripple of ripples) {
-      const cell = ripple.cells[i];
-      const t = (now - cell.arrival) / PULSE_MS;
-      if (t <= 0 || t >= 1) continue;
-      const pulse = Math.sin(t * Math.PI * 2) * (1 - t);
-      strength += pulse;
-      x += pulse * cell.dx;
-      y += pulse * cell.dy;
-    }
-
-    if (strength === 0) {
-      resetPulse(arrow);
-      continue;
-    }
-    const style = arrow.img.style;
-    arrow.pulsing = true;
-    const limit = Math.max(1, Math.abs(strength));
-    const intensity = strength / limit;
-    style.translate = `${x / limit}px ${y / limit}px`;
-    style.scale = String(1 + intensity * 0.5);
-    style.opacity = String(
-      Math.min(1, Math.max(0, arrow.opacity + intensity * 0.65)),
-    );
-  }
-}
-
-// Changing the scale only updates a CSS variable on the grid.
-const Cells = memo(function Cells({
-  count,
-  src,
-}: {
-  count: number;
-  src: string;
-}) {
-  return Array.from({ length: count }, (_, index) => (
-    <div key={index} className="arrow-cell">
-      <img
-        src={src}
-        alt=""
-        width={100}
-        height={100}
-        draggable={false}
-        loading="eager"
-      />
-    </div>
-  ));
-});
 
 const SPACING = 6;
 const MAX_POINTS = 256;
@@ -853,34 +923,20 @@ const styles = `
   box-sizing: border-box;
 }
 [data-arrow-menu] .arrow-field {
-  --arrow-travel: calc(-6% - 30% * var(--arrow-speed, 0));
-  --arrow-boost: calc(1 + 0.36 * var(--arrow-speed, 0));
-  display: grid;
   height: 100%;
-  grid-auto-rows: minmax(0, 1fr);
   position: relative;
   width: 100%;
 }
-[data-arrow-menu] .arrow-cell {
-  display: flex;
-  min-height: 0;
-  align-items: center;
-  justify-content: center;
+
+[data-arrow-menu] .arrow-field > img[hidden] {
+  display: none;
 }
-[data-arrow-menu] .arrow-cell img {
+[data-arrow-menu] .arrow-renderer {
   display: block;
   width: 100%;
-  height: auto;
-  max-height: 100%;
-  object-fit: contain;
-  opacity: 0;
-  transition: transform 0.1s ease-out;
+  height: 100%;
 }
-@media (prefers-reduced-motion: no-preference) {
-  [data-arrow-menu][data-follow-scroll] .arrow-cell img {
-    transition: transform 0.16s ease-out, opacity 0.16s ease-out;
-  }
-}
+
 [data-arrow-menu] .arrow-trail {
   position: absolute;
   inset: 0;

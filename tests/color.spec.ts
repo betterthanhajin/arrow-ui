@@ -68,9 +68,9 @@ async function openGrid(page: Page, url = "/") {
   const start = new Date("2026-01-01T00:00:00Z");
   await page.clock.install({ time: start });
   await page.goto(url);
-  const arrow = page.locator("section img").first();
-  await expect(arrow).not.toHaveCSS("opacity", "0");
-  await arrow.evaluate((img: HTMLImageElement) => img.decode());
+  await page.waitForFunction(
+    () => document.querySelector<HTMLCanvasElement>(".arrow-renderer")?.width,
+  );
   await page.clock.pauseAt(new Date(start.getTime() + 30_000));
 }
 
@@ -105,7 +105,7 @@ test("the palette picker changes the next ripple and keeps the current image and
   const size = page.getByRole("slider", { name: "크기" });
   await size.press("End");
   await picker.getByRole("radio", { name: "바다" }).tap();
-  await expect(page.locator("section canvas")).toBeHidden();
+  await expect(page.locator(".arrow-trail")).toBeHidden();
   await expect(size).toHaveValue("140");
   await expect(image).toHaveAttribute("src", src!);
   await grid.tap();
@@ -140,7 +140,7 @@ test("palette links and keyboard selection survive reload without losing URL det
   const historyLength = await page.evaluate(() => history.length);
   await aurora.press("ArrowLeft");
   await expect(rainbow).toBeChecked();
-  await expect(page.locator("section canvas")).toHaveCount(1);
+  await expect(page.locator(".arrow-trail")).toHaveCount(1);
   await expect(page).toHaveURL(/\?demo=1&palette=rainbow#sample$/);
   await rainbow.press("Escape");
   await expect(grid).toBeFocused();
@@ -217,11 +217,11 @@ for (const [palette, stops] of [
     await page.mouse.move(360, 436);
     await page.mouse.up();
     await page.clock.runFor(48);
-    await expect(page.locator("section canvas")).toBeVisible();
+    await expect(page.locator(".arrow-trail")).toBeVisible();
     expect((await colors(page)).coloredColumns).toBeGreaterThanOrEqual(320);
 
     // Sample the brush before blending with the black and white arrows.
-    const samples = await page.locator("section canvas").evaluate((element) => {
+    const samples = await page.locator(".arrow-trail").evaluate((element) => {
       const canvas = element as HTMLCanvasElement;
       const ctx = canvas.getContext("2d")!;
       return [40, 130, 220, 310].map((x) => {
@@ -258,7 +258,7 @@ test("switching palettes clears an active trail before the next stroke", async (
   await page.mouse.move(350, 436);
   await page.mouse.up();
   await page.clock.runFor(48);
-  const canvas = page.locator("section canvas");
+  const canvas = page.locator(".arrow-trail");
   await expect(canvas).toBeVisible();
   const grid = page.getByRole("button", { name: /Grid/ });
   await grid.tap();
@@ -280,7 +280,7 @@ test("only the active finger paints and cancellation ends the stroke", async ({
   page,
 }) => {
   await openGrid(page);
-  const arrow = page.locator("section img").first();
+  const arrow = page.locator(".arrow-renderer");
   const touch = (type: string, x: number, id = 1) =>
     arrow.dispatchEvent(type, {
       pointerType: "touch",

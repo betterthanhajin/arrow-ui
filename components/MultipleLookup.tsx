@@ -22,6 +22,19 @@ interface MultipleLookupProps {
   rippleColors?: RippleColors;
 }
 
+// Object URLs lose the file extension. Check for animation before sharing
+// one cached bitmap, without reading a full-size photo into memory.
+async function hasAnimation(file: File) {
+  if (/^image\/(gif|apng)$/.test(file.type)) return true;
+  if (!/^image\/(webp|png|svg\+xml)$/.test(file.type)) return false;
+  const header = await file.slice(0, 65536).text();
+  if (file.type === "image/svg+xml")
+    return /<(?:animate|set\b)|@keyframes/i.test(header);
+  return file.type === "image/png"
+    ? header.includes("acTL")
+    : header.includes("ANIM");
+}
+
 export default function MultipleLookup({
   colNumber,
   rowNumber,
@@ -34,12 +47,15 @@ export default function MultipleLookup({
 }: MultipleLookupProps) {
   const fileInputId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [uploadedImage, setUploadedImage] = useState<string>();
+  const [uploadedImage, setUploadedImage] = useState<{
+    url: string;
+    animated: boolean;
+  }>();
   const [uploadFailed, setUploadFailed] = useState(false);
-  const image = uploadedImage || initialImage;
+  const image = uploadedImage?.url || initialImage;
   useEffect(() => {
     return () => {
-      if (uploadedImage) URL.revokeObjectURL(uploadedImage);
+      if (uploadedImage) URL.revokeObjectURL(uploadedImage.url);
     };
   }, [uploadedImage]);
 
@@ -64,8 +80,10 @@ export default function MultipleLookup({
     const preview = new window.Image();
     preview.src = url;
     const isCurrent = () => input.isConnected && input.files?.[0] === file;
+    let animated: boolean;
     try {
       await preview.decode();
+      animated = await hasAnimation(file);
     } catch {
       URL.revokeObjectURL(url);
       if (isCurrent()) {
@@ -78,7 +96,7 @@ export default function MultipleLookup({
       URL.revokeObjectURL(url);
       return;
     }
-    setUploadedImage(url);
+    setUploadedImage({ url, animated });
     setUploadFailed(false);
   }
 
@@ -121,6 +139,7 @@ export default function MultipleLookup({
         rows={rowNumber}
         image={image || "/arrow-ui.svg"}
         imageScale={imageScale}
+        animatedImage={uploadedImage?.animated}
         rippleColors={rippleColors ?? null}
         followScroll={followScroll}
         trackWindow

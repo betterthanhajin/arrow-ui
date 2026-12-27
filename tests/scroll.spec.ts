@@ -1,24 +1,20 @@
-import { expect, test, type Page } from "@playwright/test";
+import { test, drawn } from "./field";
+import { expect, type Page } from "@playwright/test";
 import { scrollBy } from "./scroll";
 
 async function ready(page: Page, url = "/?scroll=1&palette=ocean") {
   await page.goto(url);
-  await expect(page.locator(".arrow-cell img").first()).toHaveAttribute(
-    "style",
-    /rotate/,
-  );
+  await page.waitForFunction(() => window.arrows.length > 0);
 }
 
 async function alignment(page: Page) {
-  return page.locator(".arrow-cell img").evaluateAll((images) => {
+  return page.evaluate(() => {
+    const arrows = window.arrows;
     const angles = [
-      images[0],
-      images[Math.floor(images.length / 2)],
-      images[images.length - 1],
-    ].map((img) => {
-      const matrix = new DOMMatrix(getComputedStyle(img).transform);
-      return -matrix.d / Math.hypot(matrix.c, matrix.d);
-    });
+      arrows[0],
+      arrows[Math.floor(arrows.length / 2)],
+      arrows[arrows.length - 1],
+    ].map(({ radians }) => -Math.cos(radians));
     if (angles.every((n) => n > 0.999)) return "down";
     if (angles.every((n) => n < -0.999)) return "up";
     return "tracking";
@@ -150,20 +146,15 @@ async function prepareSpeedTest(page: Page) {
   const start = new Date("2026-01-01T00:00:00Z");
   await page.clock.install({ time: start });
   await ready(page);
-  await page.addStyleTag({
-    content: ".arrow-cell img { transition: none !important; }",
-  });
   await page.clock.pauseAt(new Date(start.getTime() + 30_000));
 }
 
 async function scrollSample(page: Page, delta: number) {
   if (delta) await scrollBy(page, delta);
   await page.clock.runFor(32);
-  return page.evaluate(() => {
-    const img = document.querySelector<HTMLImageElement>(".arrow-cell img")!;
-    const m = new DOMMatrix(getComputedStyle(img).transform);
-    return { scale: Math.hypot(m.a, m.b), shift: m.f / img.offsetHeight };
-  });
+  // The first cell at 400 x 800 spans y=0..20 in the scrolling field.
+  const arrow = await drawn(page, 0);
+  return { scale: arrow.scale, shift: (arrow.y - 10) / 20 };
 }
 
 test("speed changes travel and size in both directions, without carrying momentum through reversal", async ({
