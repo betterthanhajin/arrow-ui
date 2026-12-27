@@ -69,6 +69,7 @@ export function ArrowMenu({
     const grid = gridRef.current;
     if (!grid) return;
     const surface = grid.parentElement!;
+    const gridStyle = grid.style;
     const pointerTarget = trackWindow ? window : surface;
     const menu = menuRef.current;
     const colorLayer = colorRef.current;
@@ -91,6 +92,9 @@ export function ArrowMenu({
     let frame: number | null = null;
     let previousBounds: DOMRect | undefined;
     let direction = 0;
+    let speed = 0;
+    let lastScroll = 0;
+    let settleTimer: number | undefined;
     let restoreTimer: number | undefined;
 
     // A code viewer or an adjacent panel should never steer this menu.
@@ -101,9 +105,38 @@ export function ArrowMenu({
       }
     }
 
+    function settleSpeed() {
+      window.clearTimeout(settleTimer);
+      speed = 0;
+      gridStyle.removeProperty("--arrow-speed");
+    }
+
+    function updateSpeed(delta: number, time: number) {
+      // Smooth pixels per millisecond over 60 ms, independent of event rate.
+      // A new gesture has no preceding timestamp, so use one 60 Hz frame.
+      const continuing = Math.sign(delta) === direction && speed > 0;
+      const elapsed = continuing ? Math.max(1, time - lastScroll) : 1000 / 60;
+      lastScroll = time;
+      const blend = 1 - Math.exp(-elapsed / 60);
+      const sample = Math.abs(delta) / elapsed / FULL_SCROLL_SPEED;
+      speed = Math.min(
+        1,
+        (continuing ? speed : 0) * (1 - blend) + sample * blend,
+      );
+
+      // All cells share one speed. Skip tiny fluctuations between frames.
+      gridStyle.setProperty(
+        "--arrow-speed",
+        String(Math.round(speed * 20) / 20),
+      );
+      window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(settleSpeed, 180);
+    }
+
     function restoreTracking() {
       window.clearTimeout(restoreTimer);
       if (!direction) return;
+      settleSpeed();
       direction = 0;
       scheduleDraw();
     }
@@ -123,7 +156,8 @@ export function ArrowMenu({
         ) {
           window.clearTimeout(restoreTimer);
           restoreTimer = window.setTimeout(restoreTracking, 480);
-          // The field is uniform while scrolling. Redraw only on reversal.
+          updateSpeed(delta, event.timeStamp);
+          // Reuse the existing rotations until the direction changes.
           if (Math.sign(delta) === direction) return;
           if (!direction) {
             cancelEffects();
@@ -307,6 +341,7 @@ export function ArrowMenu({
     return () => {
       observer.disconnect();
       window.clearTimeout(restoreTimer);
+      settleSpeed();
       menu?.removeEventListener("focusin", focusMenu);
       menu?.removeEventListener("focusout", scheduleDraw);
       grid.removeEventListener("pointerdown", startRipple);
@@ -445,6 +480,7 @@ function menuTarget(menu: HTMLElement, pointer: Point | null) {
   };
 }
 
+const FULL_SCROLL_SPEED = 1.2; // CSS pixels per millisecond
 const FADE_DISTANCE = 800;
 const PULSE_MS = 280;
 const TRAIL_MS = 500;
@@ -473,7 +509,9 @@ function pointArrow(
 ) {
   // Use the closest equivalent angle so crossing north takes the short arc.
   arrow.angle = angle + 360 * Math.round((arrow.angle - angle) / 360);
-  const shift = scrolling ? " translateY(-18%)" : "";
+  const shift = scrolling
+    ? " translateY(var(--arrow-travel)) scale(var(--arrow-boost))"
+    : "";
   arrow.img.style.transform = `rotate(${arrow.angle}deg)${shift} scale(var(--arrow-scale))`;
   arrow.opacity = opacity;
   arrow.img.style.opacity = String(opacity);
@@ -731,6 +769,8 @@ const styles = `
   box-sizing: border-box;
 }
 [data-arrow-menu] .arrow-field {
+  --arrow-travel: calc(-6% - 30% * var(--arrow-speed, 0));
+  --arrow-boost: calc(1 + 0.36 * var(--arrow-speed, 0));
   display: grid;
   height: 100%;
   grid-auto-rows: minmax(0, 1fr);

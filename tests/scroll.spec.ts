@@ -143,3 +143,94 @@ test("reduced motion keeps native scrolling without the directional effect", asy
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect.poll(() => alignment(page)).toBe("tracking");
 });
+
+// Measure the rendered targets without sampling halfway through CSS easing.
+async function scrollSample(page: Page, delta: number) {
+  return page.evaluate(async (amount) => {
+    const img = document.querySelector<HTMLImageElement>(".arrow-cell img")!;
+    const nextFrame = () =>
+      new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    window.scrollBy(0, amount);
+    await nextFrame();
+    await nextFrame();
+    const m = new DOMMatrix(getComputedStyle(img).transform);
+    return { scale: Math.hypot(m.a, m.b), shift: m.f / img.offsetHeight };
+  }, delta);
+}
+
+test("speed changes travel and size in both directions, without carrying momentum through reversal", async ({
+  page,
+}) => {
+  await ready(page);
+  await page.addStyleTag({
+    content: ".arrow-cell img { transition: none !important; }",
+  });
+  const slow = await scrollSample(page, 2);
+  const fast = await scrollSample(page, 160);
+  expect(slow.shift).toBeGreaterThan(0);
+  expect(fast.shift).toBeGreaterThan(slow.shift + 0.12);
+  expect(fast.scale).toBeGreaterThan(slow.scale + 0.15);
+  const reverse = await scrollSample(page, -2);
+  expect(reverse.shift).toBeLessThan(0);
+  expect(reverse.scale).toBeCloseTo(slow.scale, 2);
+  const fastUp = await scrollSample(page, -160);
+  expect(fastUp.shift).toBeLessThan(reverse.shift - 0.12);
+  expect(fastUp.scale).toBeGreaterThan(reverse.scale + 0.15);
+});
+
+test("speed is bounded and settles back to the chosen image scale", async ({
+  page,
+}) => {
+  await ready(page);
+  const grid = page.getByRole("button", { name: "Grid" });
+  await grid.tap();
+  await page.getByRole("slider", { name: "크기" }).press("Home");
+  await grid.tap();
+  await page.addStyleTag({
+    content: ".arrow-cell img { transition: none !important; }",
+  });
+  const max = await scrollSample(page, 10000);
+  expect(max.scale).toBeGreaterThan(0.48);
+  expect(max.scale).toBeLessThanOrEqual(0.4 * 1.4);
+  expect(max.shift).toBeGreaterThan(0.2);
+  expect(max.shift).toBeLessThanOrEqual(0.4);
+  await expect
+    .poll(async () => (await scrollSample(page, 0)).scale)
+    .toBeCloseTo(0.4, 2);
+  await expect
+    .poll(async () => (await scrollSample(page, 0)).shift)
+    .toBeCloseTo(0, 2);
+});
+
+test("the same distance in less time produces a stronger response", async ({
+  page,
+}) => {
+  await ready(page);
+  await page.addStyleTag({
+    content: ".arrow-cell img { transition: none !important; }",
+  });
+  let start = 0;
+  async function stroke(step: number, interval: number) {
+    // Keep real scroll offsets, but supply exact event times so the test is
+    // independent of the browser's frame rate and machine load.
+    await page.evaluate(
+      ({ step, interval, start }) => {
+        for (let i = 1; i <= 8; i++) {
+          window.scrollBy(0, step);
+          const event = new Event("scroll");
+          Object.defineProperty(event, "timeStamp", {
+            value: start + i * interval,
+          });
+          document.dispatchEvent(event);
+        }
+      },
+      { step, interval, start },
+    );
+    start += 8 * interval;
+    return scrollSample(page, 0);
+  }
+  const slow = await stroke(12, 100);
+  const fast = await stroke(-12, 10);
+  expect(Math.abs(fast.shift)).toBeGreaterThan(slow.shift + 0.15);
+  expect(fast.scale).toBeGreaterThan(slow.scale + 0.15);
+});
