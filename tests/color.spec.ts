@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { scrollBy } from "./scroll";
 
 // Inspect actual pixels so a gradient hidden behind the grid cannot pass.
 async function colors(page: Page) {
@@ -18,6 +19,8 @@ async function colors(page: Page) {
     let nearby = 0;
     let distant = 0;
     let total = 0;
+    let sumY = 0;
+    const bandChannels = new Set<string>();
     let redMinusGreen = 0;
     const columns = new Set<number>();
     const channels = new Set<string>();
@@ -30,11 +33,19 @@ async function colors(page: Page) {
       redMinusGreen += r - g;
       const x = (i / 4) % canvas.width;
       const y = Math.floor(i / 4 / canvas.width);
+      sumY += y;
+      const dominant =
+        r > g && r > b
+          ? "red"
+          : g > r && g > b
+            ? "green"
+            : b > r && b > g
+              ? "blue"
+              : null;
+      if (dominant) bandChannels.add(dominant);
       if (Math.abs(y - 364) < 12) {
         columns.add(x);
-        if (r > g && r > b) channels.add("red");
-        if (g > r && g > b) channels.add("green");
-        if (b > r && b > g) channels.add("blue");
+        if (dominant) channels.add(dominant);
       }
       const distance = Math.hypot(x - 200, y - 364);
       if (distance < 100) nearby++;
@@ -44,6 +55,8 @@ async function colors(page: Page) {
       nearby,
       distant,
       total,
+      meanY: sumY / Math.max(1, total),
+      bandChannels: bandChannels.size,
       redMinusGreen,
       coloredColumns: columns.size,
       dominantChannels: channels.size,
@@ -328,4 +341,106 @@ test("a trail stays under the pointer when the grid has moved", async ({
   await page.mouse.up();
   await page.clock.runFor(48);
   expect((await colors(page)).coloredColumns).toBeGreaterThanOrEqual(300);
+});
+
+test("the scroll wave moves through visible rows, reverses and clears", async ({
+  page,
+}) => {
+  await openGrid(page, "/?scroll=1&palette=ocean");
+  await scrollBy(page, 48);
+  await page.clock.runFor(120);
+  const first = await colors(page);
+  expect(first.total).toBeGreaterThan(500);
+  expect(first.meanY).toBeLessThan(260);
+  await page.clock.runFor(160);
+  const last = await colors(page);
+  expect(last.total).toBeGreaterThan(500);
+  expect(last.meanY).toBeGreaterThan(first.meanY + 180);
+  expect(last.redMinusGreen).toBeLessThan(0);
+
+  await scrollBy(page, -48);
+  await page.clock.runFor(120);
+  const lower = await colors(page);
+  expect(lower.total).toBeGreaterThan(500);
+  expect(lower.meanY).toBeGreaterThan(430);
+  await page.clock.runFor(160);
+  const upper = await colors(page);
+  expect(upper.total).toBeGreaterThan(500);
+  expect(upper.meanY).toBeLessThan(lower.meanY - 180);
+  await page.clock.runFor(300);
+  expect((await colors(page)).total).toBe(0);
+});
+
+test("continuous input carries the rainbow scroll wave past the center and starts another pass", async ({
+  page,
+}) => {
+  await openGrid(page, "/?scroll=1");
+  for (let i = 0; i < 5; i++) {
+    await scrollBy(page, 8);
+    await page.clock.runFor(60);
+  }
+  const band = await colors(page);
+  expect(band.meanY).toBeGreaterThan(350);
+  expect(band.bandChannels).toBe(3);
+  await page.clock.runFor(210);
+  await scrollBy(page, 8);
+  await page.clock.runFor(125);
+  const next = await colors(page);
+  expect(next.total).toBeGreaterThan(500);
+  expect(next.meanY).toBeLessThan(250);
+});
+
+test("a palette switch cancels the scroll wave and the next tap uses the new palette", async ({
+  page,
+}) => {
+  await openGrid(page, "/?scroll=1&palette=sunset");
+  await scrollBy(page, 12);
+  await page.clock.runFor(190);
+  expect((await colors(page)).redMinusGreen).toBeGreaterThan(0);
+  const grid = page.getByRole("button", { name: "Grid" });
+  await grid.tap();
+  await page.getByRole("radio", { name: "오로라" }).tap();
+  await grid.tap();
+  await page.clock.runFor(32);
+  expect((await colors(page)).total).toBe(0);
+  await scrollBy(page, 10);
+  await page.clock.runFor(140);
+  const gradient = () =>
+    page
+      .locator(".ripple-color")
+      .evaluate((el) => getComputedStyle(el, "::before").backgroundImage);
+  expect(await gradient()).toContain("rgb(255, 104, 191)");
+  await page.touchscreen.tap(200, 340);
+  await page.clock.runFor(125);
+  const tap = await gradient();
+  expect(tap).toContain("circle at 200px");
+  expect(tap).toContain("rgb(255, 104, 191)");
+  await page.clock.runFor(1300);
+  expect((await colors(page)).total).toBe(0);
+});
+
+test("reduced motion stops an active scroll wave and prevents new ones", async ({
+  page,
+}) => {
+  await openGrid(page, "/?scroll=1&palette=ocean");
+  await scrollBy(page, 24);
+  await page.clock.runFor(160);
+  expect((await colors(page)).total).toBeGreaterThan(500);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.clock.runFor(48);
+  await expect.poll(async () => (await colors(page)).total).toBe(0);
+  await scrollBy(page, -24);
+  await page.clock.runFor(180);
+  expect((await colors(page)).total).toBe(0);
+});
+
+test("the scroll wave reaches the visible rows after most of the grid leaves the screen", async ({
+  page,
+}) => {
+  await openGrid(page, "/?scroll=1&palette=ocean");
+  await scrollBy(page, 520);
+  await page.clock.runFor(205);
+  const band = await colors(page);
+  expect(band.total).toBeGreaterThan(500);
+  expect(band.meanY).toBeLessThan(170);
 });

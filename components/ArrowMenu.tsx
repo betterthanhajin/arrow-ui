@@ -92,6 +92,7 @@ export function ArrowMenu({
     let frame: number | null = null;
     let previousBounds: DOMRect | undefined;
     let direction = 0;
+    let scrollWave: ScrollWave | undefined;
     let speed = 0;
     let lastScroll = 0;
     let settleTimer: number | undefined;
@@ -133,10 +134,17 @@ export function ArrowMenu({
       settleTimer = window.setTimeout(settleSpeed, 180);
     }
 
+    function clearScrollWave() {
+      if (!scrollWave) return;
+      scrollWave = undefined;
+      colorLayer?.style.removeProperty("--waves");
+    }
+
     function restoreTracking() {
       window.clearTimeout(restoreTimer);
       if (!direction) return;
       settleSpeed();
+      clearScrollWave();
       direction = 0;
       scheduleDraw();
     }
@@ -155,15 +163,23 @@ export function ArrowMenu({
           (direction || !window.matchMedia(REDUCED_MOTION).matches)
         ) {
           window.clearTimeout(restoreTimer);
-          restoreTimer = window.setTimeout(restoreTracking, 480);
-          updateSpeed(delta, event.timeStamp);
-          // Reuse the existing rotations until the direction changes.
-          if (Math.sign(delta) === direction) return;
+          restoreTimer = window.setTimeout(restoreTracking, SCROLL_MS);
+          const next = Math.sign(delta);
+          const continuing = next === direction;
           if (!direction) {
             cancelEffects();
             menu?.querySelector("a[data-near]")?.removeAttribute("data-near");
           }
-          direction = Math.sign(delta);
+          if (colorLayer && rippleColors) {
+            // Move the wave with the visible rows without restarting on every tick.
+            const start = continuing ? scrollWave?.start : undefined;
+            scrollWave = visibleWave(colorLayer, target, start);
+            if (frame === null) frame = requestAnimationFrame(draw);
+          }
+          updateSpeed(delta, event.timeStamp);
+          // Reuse the existing rotations until the direction changes.
+          if (continuing) return;
+          direction = next;
         }
       }
       scheduleDraw();
@@ -176,6 +192,7 @@ export function ArrowMenu({
     }
 
     function cancelEffects() {
+      clearScrollWave();
       trail?.clear();
       if (!ripples.length) return;
       ripples = [];
@@ -269,8 +286,20 @@ export function ArrowMenu({
           colorLayer.style.setProperty("--waves", gradients.join(","));
         }
       }
+      if (scrollWave && colorLayer && rippleColors) {
+        const progress = Math.max(0, now - scrollWave.start) / SCROLL_MS;
+        if (progress >= 1 || scrollWave.height <= 0) {
+          clearScrollWave();
+        } else {
+          colorLayer.style.setProperty(
+            "--waves",
+            scrollGradient(scrollWave, direction, progress, rippleColors),
+          );
+        }
+      }
       const painting = previousBounds && trail?.draw(now, previousBounds);
-      if (ripples.length || painting) frame = requestAnimationFrame(draw);
+      if (ripples.length || painting || scrollWave)
+        frame = requestAnimationFrame(draw);
     }
 
     function scheduleDraw() {
@@ -480,6 +509,7 @@ function menuTarget(menu: HTMLElement, pointer: Point | null) {
   };
 }
 
+const SCROLL_MS = 480;
 const FULL_SCROLL_SPEED = 1.2; // CSS pixels per millisecond
 const FADE_DISTANCE = 800;
 const PULSE_MS = 280;
@@ -499,6 +529,60 @@ interface Arrow {
 // Ignore rubber-band overscroll at either edge on touch devices.
 function scrollPosition(el: Element) {
   return Math.max(0, Math.min(el.scrollTop, el.scrollHeight - el.clientHeight));
+}
+
+// Only the visible part of an embedded or partially scrolled menu should
+// determine the wave's travel. Read geometry on scroll, not every frame.
+function visibleWave(
+  layer: HTMLElement,
+  target: Element,
+  start = performance.now(),
+) {
+  const bounds = layer.getBoundingClientRect();
+  const clip =
+    target === document.scrollingElement
+      ? null
+      : target.getBoundingClientRect();
+  const top = Math.max(0, clip?.top ?? 0, bounds.top);
+  const bottom = Math.min(
+    window.innerHeight,
+    clip?.bottom ?? Infinity,
+    bounds.bottom,
+  );
+  return { start, top: top - bounds.top, height: bottom - top };
+}
+
+type ScrollWave = ReturnType<typeof visibleWave>;
+
+export const RAINBOW_COLORS = [
+  "#ff4d4d",
+  "#ffff4d",
+  "#4dff4d",
+  "#4dffff",
+  "#4d4dff",
+  "#ff4dff",
+] as const;
+
+function scrollGradient(
+  { top, height }: ScrollWave,
+  direction: number,
+  progress: number,
+  colors: RippleColors,
+) {
+  // Center the ellipse beyond the entry edge so only a single arc crosses
+  // the field. The first palette color leads, followed by a softer tail.
+  const origin = top + (direction > 0 ? -0.8 : 1.8) * height;
+  // In percent of the visible height: start 80% from the center, then
+  // cross 100%, letting the 64% tail and curved edges clear the far side.
+  const front = 80 + (100 + 64 + 8) * progress;
+  const palette = colors === "rainbow" ? RAINBOW_COLORS : colors;
+  const stops = palette
+    .map(
+      (color, i) => `${color} ${front - 10 - (i * 36) / (palette.length - 1)}%`,
+    )
+    .reverse();
+  return `radial-gradient(ellipse 110% ${height}px at 50% ${origin}px,
+    transparent ${front - 64}%, ${stops.join(", ")}, transparent ${front}%)`;
 }
 
 function pointArrow(

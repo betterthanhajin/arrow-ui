@@ -1,3 +1,5 @@
+import { RAINBOW_COLORS } from "../components/ArrowMenu";
+
 export const palettes = [
   { id: "rainbow", name: "무지개", colors: "rainbow" },
   { id: "dusk", name: "오로라", colors: ["#ff68bf", "#b16aff", "#51dfff"] },
@@ -8,9 +10,6 @@ export const palettes = [
 export type Palette = (typeof palettes)[number];
 
 export function swatch({ colors }: Palette) {
-  const stops =
-    colors === "rainbow"
-      ? "#ff4d4d, #ffff4d, #4dff4d, #4dffff, #4d4dff, #ff4dff"
-      : colors.join(", ");
-  return `linear-gradient(to right, ${stops})`;
+  const stops = colors === "rainbow" ? RAINBOW_COLORS : colors;
+  return `linear-gradient(to right, ${stops.join(", ")})`;
 }
